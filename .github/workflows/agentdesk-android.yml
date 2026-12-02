@@ -7,13 +7,24 @@ on:
       - 'agentdesk-runtime/**'
       - '.github/workflows/agentdesk-android.yml'
   workflow_dispatch:
+    inputs:
+      rebuild_runtime:
+        description: 'Rebuild Linux runtime only when needed'
+        type: boolean
+        default: false
+      runtime_run_id:
+        description: 'Run with existing ARM64 and x86_64 runtime artifacts'
+        type: string
+        default: '46968671891'
 permissions:
   contents: read
+  actions: read
 concurrency:
   group: agentdesk-standalone
   cancel-in-progress: true
 jobs:
   runtime:
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_runtime }}
     name: Prepare Linux runtime (${{ matrix.abi }})
     strategy:
       fail-fast: false
@@ -50,6 +61,7 @@ jobs:
   apk:
     name: Build and verify APK (${{ matrix.abi }})
     needs: runtime
+    if: ${{ !cancelled() && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -69,6 +81,8 @@ jobs:
         with:
           name: runtime-${{ matrix.abi }}
           path: AgentDesk/app/src/main/assets
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.rebuild_runtime && github.run_id || inputs.runtime_run_id || '46968671891' }}
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
