@@ -73,8 +73,19 @@ def fetch_host(arch,tmp):
         shutil.copyfile(src,out);out.chmod(0o755)
     if (prefix/"libexec/proot/loader32").is_file():
         shutil.copyfile(prefix/"libexec/proot/loader32",host/"loader32");(host/"loader32").chmod(0o755)
+    def extracted(f):
+        # Termux packages may contain absolute symlinks to their original prefix.
+        # Resolve those links inside the extracted package, not on the CI host.
+        for _ in range(16):
+            if not f.is_symlink():return f
+            target=pathlib.Path(f.readlink())
+            f=dest/str(target).lstrip("/") if target.is_absolute() else f.parent/target
+        raise RuntimeError("Symlink loop: "+str(f))
     for f in (prefix/"lib").glob("*.so*"):
-        if f.is_file():shutil.copyfile(f,host/"lib"/f.name)
+        resolved=extracted(f)
+        if resolved.is_file():shutil.copyfile(resolved,host/"lib"/f.name)
+    for lib in ("libtalloc.so.2","libandroid-shmem.so"):
+        if not (host/"lib"/lib).is_file():raise RuntimeError("Missing required Android library: "+lib)
     print("PRoot components:",versions,flush=True)
     subprocess.run(["readelf","-d",str(host/"proot")],check=True)
     # Include the source locations and available copyright texts of redistributed components.
@@ -84,7 +95,10 @@ def fetch_host(arch,tmp):
       "Package source/build recipes https://github.com/termux/termux-packages\n"
       "Versions: "+json.dumps(versions)+"\n")
     for f in prefix.glob("share/doc/*/copyright"):
-        with notice.open("a") as out:out.write("\n"+str(f.parent.name)+"\n"+f.read_text(errors="replace"))
+        resolved=extracted(f)
+        if resolved.is_file():
+            with notice.open("a") as out:out.write("\n"+str(f.parent.name)+"\n"+resolved.read_text(errors="replace"))
+        else:print("License symlink not included in package:",f.name,flush=True)
     return host
 
 def normalized(name):
@@ -111,7 +125,7 @@ def pack(tar_path,host,output):
             if member.isdir():z.writestr(key+"/","")
             elif member.issym():links.append([key,member.linkname])
             elif member.isfile() or member.islnk():
-                with tar.extractfile(member) as src,z.open(key,"w",force_zip64=True) as out:shutil.copyfileobj(src,out,1024*1024)
+                with tar.extractfile(member) as src,z.open(key,"w") as out:shutil.copyfileobj(src,out,1024*1024)
                 if member.mode&0o111:executables.append(key)
                 files+=1
             else:print("Skipping special file",name,flush=True)
