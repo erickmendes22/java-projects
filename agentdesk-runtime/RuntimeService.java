@@ -174,7 +174,7 @@ public final class RuntimeService extends Service {
     private void setupWorkspace() throws Exception {
         mkdir(workspace);mkdir(new File(workspace,"auth-work"));mkdir(new File(workspace,"home"));mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
         mkdir(new File(root,"rootfs/opt/agentdesk"));mkdir(new File(root,"rootfs/root"));mkdir(new File(root,"rootfs/tmp"));
-        for(String name:new String[]{"runner.py","auth_bridge.py"}){
+        for(String name:new String[]{"runner.py","auth_bridge.py","task_features.py"}){
             File destination=new File(workspace,name);
             try(InputStream in=getAssets().open(name);FileOutputStream out=new FileOutputStream(destination)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
         }
