@@ -18,7 +18,7 @@ import java.util.zip.*;
 
 public final class RuntimeService extends Service {
     static final int PORT = 18765;
-    static final String VERSION = "0.2.0";
+    static final String VERSION = "0.2.1";
     private static final int NOTIFICATION = 202;
     private static final Object LOCK = new Object();
     private static final ExecutorService IO = Executors.newCachedThreadPool();
@@ -35,7 +35,7 @@ public final class RuntimeService extends Service {
     private static final Object AUTH = new Object();
     private static ByteArrayOutputStream transcript = new ByteArrayOutputStream();
     private static long offset = 0, session = 0;
-    private static volatile String provider = "", authMessage = "";
+    private static volatile String provider = "", authMessage = "", authMode = "";
     private static volatile boolean authActive;
     private static volatile String authUrl = "";
     private static final Pattern URL = Pattern.compile("https://[^\\s\\u001b<>\"']{4,3500}");
@@ -168,12 +168,12 @@ public final class RuntimeService extends Service {
         record("Runtime extraido: "+count+" arquivos. ABI "+abi);
     }
     private void setupWorkspace() throws Exception {
-        mkdir(workspace);mkdir(new File(workspace,"home"));mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
+        mkdir(workspace);mkdir(new File(workspace,"auth-work"));mkdir(new File(workspace,"home"));mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
         mkdir(new File(root,"rootfs/opt/agentdesk"));mkdir(new File(root,"rootfs/root"));mkdir(new File(root,"rootfs/tmp"));
         File runner=new File(workspace,"runner.py");
         try(InputStream in=getAssets().open("runner.py");FileOutputStream out=new FileOutputStream(runner)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
         write(new File(workspace,"token"),token+"\n");Os.chmod(new File(workspace,"token").getPath(),0600);
-        write(new File(workspace,"browser"),"#!/bin/sh\nprintf '%s\\n' \"$1\" > /opt/agentdesk/browser.url\n");
+        write(new File(workspace,"browser"),"#!/bin/sh\numask 077\nfor arg do\n case \"$arg\" in https://*) printf '%s\\n' \"$arg\" > /opt/agentdesk/browser.url.tmp && mv /opt/agentdesk/browser.url.tmp /opt/agentdesk/browser.url; exit 0;; esac\ndone\nexit 1\n");
         Os.chmod(new File(workspace,"browser").getPath(),0700);
         StringBuilder dns=new StringBuilder();
         try {
@@ -246,8 +246,24 @@ public final class RuntimeService extends Service {
         }
     }
     private void releaseWake(){PowerManager.WakeLock w=wake;if(w!=null&&w.isHeld())w.release();}
-    private static boolean allowedAuthUrl(String s){
-        try{Uri u=Uri.parse(s);String h=u.getHost();return "https".equals(u.getScheme())&&h!=null&&(h.equals("github.com")||h.equals("auth.openai.com")||h.equals("chatgpt.com")||h.equals("accounts.google.com")||h.equals("oauth2.googleapis.com"));}catch(Exception e){return false;}
+    static boolean allowedAuthUrl(String s,String mode) {
+        try {
+            if(s==null||s.length()>8192||s.matches("(?s).*\\s.*"))return false;
+            Uri u=Uri.parse(s);String h=u.getHost(),p=u.getPath();
+            if(!"https".equals(u.getScheme())||h==null||p==null||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))return false;
+            switch(mode) {
+                case "codex": return h.equals("auth.openai.com")&&p.endsWith("/authorize")&&u.getQueryParameter("client_id")!=null&&u.getQueryParameter("state")!=null&&u.getQueryParameter("redirect_uri")!=null;
+                case "codex-device": return h.equals("auth.openai.com")&&p.equals("/codex/device");
+                case "github": return h.equals("github.com")&&(p.equals("/login/device")||p.equals("/login/oauth/authorize"));
+                case "gemini": case "gemini-manual": return h.equals("accounts.google.com")&&p.contains("oauth")&&u.getQueryParameter("client_id")!=null&&u.getQueryParameter("redirect_uri")!=null;
+                default:return false;
+            }
+        }catch(Exception e){return false;}
+    }
+    private static String withoutAnsi(String s) {
+        return s.replaceAll("\\x1B\\][^\\x07]*(?:\\x07|\\x1B\\\\)","")
+                .replaceAll("\\x1B\\[[0-?]*[ -/]*[@-~]","")
+                .replaceAll("\\x1B[@-_]","");
     }
     static JSONObject authState(long cursor) {
         synchronized(AUTH) {
@@ -255,12 +271,12 @@ public final class RuntimeService extends Service {
                 RuntimeService s=instance;
                 if(s!=null&&s.workspace!=null) {
                     File request=new File(s.workspace,"browser.url");
-                    if(request.isFile()&&request.length()<8192){String u=new String(Files.readAllBytes(request.toPath()),StandardCharsets.UTF_8).trim();if(allowedAuthUrl(u))authUrl=u;}
+                    if(request.isFile()&&request.length()<8192){String u=new String(Files.readAllBytes(request.toPath()),StandardCharsets.UTF_8).trim();if(authActive&&allowedAuthUrl(u,authMode))authUrl=u;}
                 }
                 byte[] bytes=transcript.toByteArray();
                 int start=(int)Math.max(0,Math.min(bytes.length,cursor-offset));
                 byte[] more=Arrays.copyOfRange(bytes,start,bytes.length);
-                return new JSONObject().put("session",session).put("active",authActive).put("provider",provider).put("message",authMessage).put("url",authUrl)
+                return new JSONObject().put("session",session).put("active",authActive).put("provider",provider).put("message",authMessage).put("mode",authMode).put("url",authActive?authUrl:"")
                     .put("offset",offset+bytes.length).put("data",android.util.Base64.encodeToString(more,android.util.Base64.NO_WRAP));
             }catch(Exception e){return new JSONObject();}
         }
@@ -268,15 +284,26 @@ public final class RuntimeService extends Service {
     void login(String name) {
         if(!"online".equals(phase)){authMessage="Inicie o motor primeiro.";return;}
         final String command;
-        switch(name){case "codex":command="codex login --device-auth";break;case "github":command="gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git";break;case "gemini":command="NO_BROWSER=true gemini";break;default:return;}
+        switch(name){
+            case "codex":command="codex login";break;
+            case "codex-device":command="codex login --device-auth";break;
+            case "github":command="gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git";break;
+            // Trust applies ONLY to the app-created login directory, not repositories.
+            case "gemini":command="cd /opt/agentdesk/auth-work && GEMINI_CLI_TRUST_WORKSPACE=true gemini --skip-trust";break;
+            case "gemini-manual":command="cd /opt/agentdesk/auth-work && GEMINI_CLI_TRUST_WORKSPACE=true NO_BROWSER=true gemini --skip-trust";break;
+            default:return;
+        }
         synchronized(AUTH) {
             if(authActive){authMessage="Uma autorizacao ja esta em andamento.";return;}
-            authActive=true;provider=name;authUrl="";authMessage="Aguardando autorizacao oficial";transcript=new ByteArrayOutputStream();offset=0;session++;
+            authActive=true;authMode=name;provider=name.startsWith("codex")?"codex":name.startsWith("gemini")?"gemini":name;authUrl="";authMessage="Preparando autorizacao oficial";transcript=new ByteArrayOutputStream();offset=0;session++;
             new File(workspace,"browser.url").delete();
+            new File(workspace,"browser.url.tmp").delete();
+            record("[auth] Inicio: "+name);
         }
         IO.execute(()->{
             try {
                 auth=spawn("/usr/bin/script","-qefc","stty cols 52 rows 20; "+command,"/dev/null");
+                authMessage="Aguardando autorizacao oficial. Abra o navegador quando o link estiver disponivel.";
                 try(InputStream in=auth.getInputStream()){
                     byte[] buf=new byte[4096];int n;
                     while((n=in.read(buf))!=-1){
@@ -285,14 +312,20 @@ public final class RuntimeService extends Service {
                             if(transcript.size()>256000){byte[] old=transcript.toByteArray();int cut=old.length-180000;offset+=cut;transcript.reset();transcript.write(old,cut,old.length-cut);}
                             byte[] all=transcript.toByteArray();
                             String tail=new String(all,Math.max(0,all.length-12000),Math.min(12000,all.length),StandardCharsets.UTF_8);
-                            Matcher matcher=URL.matcher(tail.replaceAll("\\u001B\\[[0-?]*[ -/]*[@-~]",""));
-                            while(matcher.find()){String u=matcher.group().replaceAll("[).,]+$","");if(allowedAuthUrl(u))authUrl=u;}
+                            String plain=withoutAnsi(tail);
+                            Matcher matcher=URL.matcher(plain);
+                            while(matcher.find()){
+                                // A partial stream chunk must not become a browser link.
+                                String u=matcher.group().replaceAll("[).,]+$","");
+                                if(matcher.end()<plain.length()&&allowedAuthUrl(u,authMode))authUrl=u;
+                            }
                         }
                     }
                 }
-                int code=auth.waitFor();authMessage=code==0?"Sessao concluida. Verifique a conta.":"Sessao encerrada (codigo "+code+"). Confira a mensagem da CLI.";
-            }catch(Exception e){authMessage="Falha na autorizacao: "+e.getMessage();}
-            finally{authActive=false;auth=null;}
+                int code=auth.waitFor();authMessage=code==0?"Sessao encerrada. Use Verificar para conferir a conta.":"Sessao encerrada (codigo "+code+"). Confira a mensagem da CLI ou tente outro metodo.";
+                record("[auth] "+name+" encerrou com codigo "+code);
+            }catch(Exception e){authMessage="Falha ao executar autorizacao. Consulte o diagnostico.";record("[auth] Falha "+name+": "+e.getClass().getSimpleName());}
+            finally{authActive=false;auth=null;authUrl="";new File(workspace,"browser.url").delete();new File(workspace,"browser.url.tmp").delete();}
         });
     }
     void input(byte[] data) {
