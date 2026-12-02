@@ -43,6 +43,7 @@ public class RuntimeSmokeTest {
                     try {
                         assertNotNull(RuntimeService.instance);
                         assertFalse("Stale authorization session accepted",RuntimeService.instance.submitGeminiCode(-1,"fixture-code"));
+                        assertTrue("Bundled Antigravity startup failed",RuntimeService.instance.probeAgy());
                         boolean ok=RuntimeService.instance.probeGeminiLogin();
                         final String[] diagnostic={""};
                         scenario.onActivity(a->diagnostic[0]=RuntimeService.state(a).optString("log"));
