@@ -39,7 +39,11 @@ public class RuntimeSmokeTest {
             scenario.onActivity(MainActivity::startRuntime);
             long until=SystemClock.elapsedRealtime()+480000;
             while(SystemClock.elapsedRealtime()<until) {
-                if("online".equals(RuntimeService.phase)) return;
+                if("online".equals(RuntimeService.phase)) {
+                    try {assertNotNull(RuntimeService.instance);assertTrue("Gemini CLI ACP handshake failed",RuntimeService.instance.probeGeminiAcp());}
+                    catch(Exception e){fail("Gemini ACP probe error: "+e.getClass().getSimpleName());}
+                    return;
+                }
                 if("failed".equals(RuntimeService.phase))break;
                 SystemClock.sleep(1500);
             }
