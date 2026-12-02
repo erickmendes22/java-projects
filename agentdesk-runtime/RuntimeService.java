@@ -18,7 +18,7 @@ import java.util.zip.*;
 
 public final class RuntimeService extends Service {
     static final int PORT = 18765;
-    static final String VERSION = "0.2.2";
+    static final String VERSION = "0.3.0";
     private static final int NOTIFICATION = 202;
     private static final Object LOCK = new Object();
     private static final ExecutorService IO = Executors.newCachedThreadPool();
@@ -198,7 +198,7 @@ public final class RuntimeService extends Service {
           "-b","/dev","-b","/proc","-b","/sys","-b",workspace.getPath()+":/opt/agentdesk",
           "-b",new File(workspace,"home").getPath()+":/root",
           "/usr/bin/env","-i","HOME=/root","GEMINI_CLI_HOME=/root","USER=root","LOGNAME=root","LANG=C.UTF-8","TERM=xterm-256color",
-          "PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin","BROWSER=/opt/agentdesk/browser","GH_BROWSER=/opt/agentdesk/browser",
+          "PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin","BROWSER=/opt/agentdesk/browser","GH_BROWSER=/opt/agentdesk/browser",
           "TMPDIR=/tmp","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"));
         cmd.addAll(Arrays.asList(args));
         ProcessBuilder pb=new ProcessBuilder(cmd).directory(root).redirectErrorStream(true);
@@ -270,7 +270,7 @@ public final class RuntimeService extends Service {
                 case "codex": return h.equals("auth.openai.com")&&p.endsWith("/authorize")&&u.getQueryParameter("client_id")!=null&&u.getQueryParameter("state")!=null&&u.getQueryParameter("redirect_uri")!=null;
                 case "codex-device": return h.equals("auth.openai.com")&&p.equals("/codex/device");
                 case "github": return h.equals("github.com")&&(p.equals("/login/device")||p.equals("/login/oauth/authorize"));
-                case "gemini": case "gemini-manual": return h.equals("accounts.google.com")&&p.contains("oauth")&&u.getQueryParameter("client_id")!=null&&u.getQueryParameter("redirect_uri")!=null;
+                case "agy": case "gemini": case "gemini-manual": return h.equals("accounts.google.com")&&p.contains("oauth")&&u.getQueryParameter("client_id")!=null&&u.getQueryParameter("redirect_uri")!=null;
                 default:return false;
             }
         }catch(Exception e){return false;}
@@ -326,6 +326,10 @@ public final class RuntimeService extends Service {
         if(!"online".equals(phase)){authMessage="Inicie o motor primeiro.";return;}
         final String command;
         switch(name){
+            case "agy-install":
+                command="set -e; umask 077; cd /opt/agentdesk/auth-work; trap 'rm -f install-agy.sh' EXIT; curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 90 https://antigravity.google/cli/install.sh -o install-agy.sh; /bin/bash install-agy.sh --skip-path --skip-aliases; test -x /root/.local/bin/agy; /root/.local/bin/agy --version";
+                break;
+            case "agy":command="cd /opt/agentdesk/auth-work && /root/.local/bin/agy acp --login";break;
             case "codex":command="codex login";break;
             case "codex-device":command="codex login --device-auth";break;
             case "github":command="gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git";break;
@@ -342,7 +346,7 @@ public final class RuntimeService extends Service {
                 return;
             }
             authActive=true;authStopping=false;manualReady=false;pendingLogin=null;authMode=name;
-            provider=name.startsWith("codex")?"codex":name.startsWith("gemini")?"gemini":name;
+            provider=name.startsWith("codex")?"codex":name.startsWith("gemini")?"gemini":name.startsWith("agy")?"agy":name;
             authUrl="";authMessage="Preparando autorizacao oficial";transcript=new ByteArrayOutputStream();offset=0;
             generation=++session;authStarted=SystemClock.elapsedRealtime();
             new File(workspace,"browser.url").delete();new File(workspace,"browser.url.tmp").delete();
@@ -359,7 +363,7 @@ public final class RuntimeService extends Service {
                 spawn("/usr/bin/script","-qefc","stty cols 52 rows 20; "+command,"/dev/null");
             synchronized(AUTH){
                 if(closing||generation!=session||authStopping){final Process old=child;IO.execute(()->terminate(old));return;}
-                auth=child;authMessage="Aguardando autorizacao oficial. Abra o navegador quando o link estiver disponivel.";
+                auth=child;authMessage="agy-install".equals(name)?"Baixando e verificando o agente oficial do Google...":"Aguardando autorizacao oficial. Abra o navegador quando o link estiver disponivel.";
             }
             final Process active=child;
             // The process and its authorization link have a bounded lifetime.
@@ -413,7 +417,7 @@ public final class RuntimeService extends Service {
                 else outcome="Login Google nao confirmado (codigo "+code+"). Tente novamente ou use a alternativa manual.";
                 record("[auth] "+name+" terminou: codigo "+code+", credencial="+saved+", confirmacao ACP="+confirmed);
             }else{
-                outcome=code==0?"Autorizacao concluida. Atualizando conta...":"Autorizacao nao concluida (codigo "+code+"). Tente novamente.";
+                outcome="agy-install".equals(name)?(code==0?"Antigravity instalada. Toque em Entrar para conectar a conta Google.":"Instalacao nao concluida (codigo "+code+"). Consulte a saida."):(code==0?"Autorizacao concluida. Atualizando conta...":"Autorizacao nao concluida (codigo "+code+"). Tente novamente.");
                 record("[auth] "+name+" terminou: codigo "+code);
             }
         }catch(Exception e){
