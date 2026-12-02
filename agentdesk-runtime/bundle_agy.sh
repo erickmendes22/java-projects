@@ -33,8 +33,12 @@ env -i HOME="$tmp/verify-home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 TE
   timeout 45 "$out/agy-$abi.bin" --version | tee "$out/agy-$abi.version"
 test -s "$out/agy-$abi.version"
 env -i HOME="$tmp/verify-home" PATH=/usr/local/bin:/usr/bin:/bin LANG=C.UTF-8 TERM=dumb \
-  timeout 45 "$out/agy-$abi.bin" acp --help > "$tmp/acp-help"
-grep -q -- '--login' "$tmp/acp-help"
+  timeout 45 "$out/agy-$abi.bin" acp --help > "$tmp/acp-help" 2>&1
+if ! grep -q -- '--login' "$tmp/acp-help"; then
+  cat "$tmp/acp-help"
+  echo "Official CLI did not expose interactive Google login"
+  exit 1
+fi
 (cd "$out"; sha256sum "agy-$abi.bin" > "agy-$abi.sha256")
 printf '%s\n' 'Official source: https://antigravity.google/cli/install.sh' \
   'Documentation: https://antigravity.google/docs/cli/getting-started' > "$out/agy-$abi.source"
