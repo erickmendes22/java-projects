@@ -1,34 +1,88 @@
-name: AgentDesk Android APK
+name: AgentDesk standalone Android APK
 on:
   push:
     branches: [agentdesk-android-build]
     paths:
       - 'agentdesk-source/**'
+      - 'agentdesk-runtime/**'
       - '.github/workflows/agentdesk-android.yml'
   workflow_dispatch:
 permissions:
   contents: read
+concurrency:
+  group: agentdesk-standalone
+  cancel-in-progress: true
 jobs:
-  build:
-    runs-on: ubuntu-latest
+  runtime:
+    name: Prepare Linux runtime (${{ matrix.abi }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64
+            arch: aarch64
+            runner: ubuntu-24.04-arm
+          - abi: x86_64
+            arch: x86_64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@v4
-      - name: Verify and extract source archive
+      - name: Build official Linux agent environment
+        run: |
+          set -euo pipefail
+          docker build --pull -t agentdesk-runtime:0.2.0 agentdesk-runtime
+          id=$(docker create agentdesk-runtime:0.2.0)
+          docker export "$id" -o rootfs.tar
+          docker rm "$id"
+      - name: Bundle Android-compatible PRoot and Linux filesystem
+        run: |
+          python3 agentdesk-runtime/pack_runtime.py --arch ${{ matrix.arch }} --rootfs rootfs.tar --output runtime-${{ matrix.abi }}.zip
+          sha256sum runtime-${{ matrix.abi }}.zip
+      - uses: actions/upload-artifact@v4
+        with:
+          name: runtime-${{ matrix.abi }}
+          path: runtime-${{ matrix.abi }}.zip
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 3
+  apk:
+    name: Build and verify APK (${{ matrix.abi }})
+    needs: runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        abi: [arm64, x86_64]
+    steps:
+      - uses: actions/checkout@v4
+      - name: Extract original verified source and apply standalone engine
         run: |
           cat agentdesk-source/part-* > agentdesk.tar.xz
           echo '915782ce40a633ec93205c7a6331fa97b3be7f4128cfd4b47c0d65d792ee553c  agentdesk.tar.xz' | sha256sum -c -
           tar -xJf agentdesk.tar.xz
-      - uses: actions/setup-python@v5
+          python3 agentdesk-runtime/patch.py
+          python3 -m unittest discover -s AgentDesk/tests -v
+      - uses: actions/download-artifact@v4
         with:
-          python-version: '3.12'
-      - name: Test coordinator
-        working-directory: AgentDesk
-        run: python -m unittest discover -s tests -v
+          name: runtime-${{ matrix.abi }}
+          path: AgentDesk/app/src/main/assets
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Bundle terminal emulator locally
+        run: |
+          npm install --prefix /tmp/agentdesk-ui --no-audit --no-fund @xterm/xterm@5.5.0
+          cp /tmp/agentdesk-ui/node_modules/@xterm/xterm/lib/xterm.js AgentDesk/app/src/main/assets/
+          cp /tmp/agentdesk-ui/node_modules/@xterm/xterm/css/xterm.css AgentDesk/app/src/main/assets/
+          cp /tmp/agentdesk-ui/node_modules/@xterm/xterm/LICENSE AgentDesk/app/src/main/assets/xterm-LICENSE.txt
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
           java-version: '17'
-      - name: Install required Android SDK components
+      - name: Install Android SDK 35
         shell: bash
         run: |
           set -euo pipefail
@@ -48,12 +102,40 @@ jobs:
       - name: Compile APK and lint
         working-directory: AgentDesk
         run: gradle --no-daemon :app:assembleDebug :app:lintDebug
-      - name: Verify APK signature
+      - name: Verify signature and packaged runtime
         run: |
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose AgentDesk/app/build/outputs/apk/debug/app-debug.apk
-          cp AgentDesk/app/build/outputs/apk/debug/app-debug.apk AgentDesk-0.1.0.apk
+          APK=AgentDesk/app/build/outputs/apk/debug/app-debug.apk
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          unzip -l "$APK" | grep "assets/runtime-${{ matrix.abi }}.zip"
+          cp "$APK" AgentDesk-0.2.0-${{ matrix.abi }}.apk
+      - name: Compile Android runtime smoke test
+        if: matrix.abi == 'x86_64'
+        working-directory: AgentDesk
+        run: gradle --no-daemon :app:assembleDebugAndroidTest
+      - name: Enable hardware acceleration
+        if: matrix.abi == 'x86_64'
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test integrated engine on Android 15
+        if: matrix.abi == 'x86_64'
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 35
+          target: google_apis
+          arch: x86_64
+          profile: pixel_6
+          emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -partition-size 8192
+          disable-animations: true
+          script: |
+            adb install -r AgentDesk-0.2.0-x86_64.apk
+            adb install -r AgentDesk/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
+            adb shell am instrument -w -r -e class com.agentdesk.mobile.RuntimeSmokeTest com.agentdesk.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee android-runtime-test.txt
+            grep -q 'OK (1 test)' android-runtime-test.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: AgentDesk-0.1.0-APK
-          path: AgentDesk-0.1.0.apk
+          name: AgentDesk-0.2.0-${{ matrix.abi }}-APK
+          path: AgentDesk-0.2.0-${{ matrix.abi }}.apk
+          compression-level: 0
           if-no-files-found: error
