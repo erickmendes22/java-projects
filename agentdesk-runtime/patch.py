@@ -31,7 +31,7 @@ manifest.write_text("""<manifest xmlns:android="http://schemas.android.com/apk/r
 gradle=root/"app/build.gradle"
 s=gradle.read_text().replace("targetSdk 35","targetSdk 28").replace("versionCode 1","versionCode 2").replace("versionName '0.1.0'","versionName '0.2.0'")
 s=s.replace("minSdk 26","minSdk 26\n        testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'")
-s=s.replace("buildTypes {","androidResources { noCompress += ['zip'] }\n    buildTypes {")
+s=s.replace("buildTypes {","androidResources { noCompress += ['zip'] }\n    lint { disable 'ExpiredTargetSdkVersion' }\n    buildTypes {")
 s+="\ndependencies {\n    androidTestImplementation 'androidx.test:runner:1.6.2'\n    androidTestImplementation 'androidx.test.ext:junit:1.2.1'\n    androidTestImplementation 'androidx.test:core:1.6.1'\n}\n"
 gradle.write_text(s)
 props=root/"gradle.properties"
