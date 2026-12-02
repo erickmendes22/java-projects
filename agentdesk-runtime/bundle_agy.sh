@@ -11,14 +11,14 @@ mkdir -p "$out"
 out="$(realpath "$out")"
 tmp="$(mktemp -d)"
 trap 'rm -rf "$tmp"' EXIT
-mkdir -p "$tmp/home"
+mkdir -p "$tmp/home" "$tmp/install"
 curl --fail --silent --show-error --location --retry 3 --retry-all-errors \
   --connect-timeout 20 --max-time 180 --proto '=https' --proto-redir '=https' \
   https://antigravity.google/cli/install.sh -o "$tmp/install.sh"
 env -i HOME="$tmp/home" USER=runner LOGNAME=runner LANG=C.UTF-8 \
-  PATH=/usr/local/bin:/usr/bin:/bin TERM=dumb CI=true \
-  bash "$tmp/install.sh" --skip-path --skip-aliases
-installed="$tmp/home/.local/bin/agy"
+  PATH=/usr/local/bin:/usr/bin:/bin TERM=dumb CI=true SHELL=/bin/bash \
+  bash "$tmp/install.sh" --dir "$tmp/install"
+installed="$tmp/install/agy"
 test -x "$installed"
 cp -L "$installed" "$out/agy-$abi.bin"
 chmod 755 "$out/agy-$abi.bin"
