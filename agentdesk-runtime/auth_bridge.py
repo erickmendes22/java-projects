@@ -6,6 +6,7 @@ import queue
 import re
 import signal
 import subprocess
+import sys
 import threading
 import time
 from pathlib import Path
@@ -32,7 +33,7 @@ def auth_method_saved(home=HOME):
     except (OSError, ValueError, KeyError, TypeError):
         return False
 
-def run_auth(command=None, timeout=330, home=HOME, cwd=WORK):
+def run_auth(command=None, timeout=330, home=HOME, cwd=WORK, probe=False):
     q = queue.Queue()
     env = dict(os.environ)
     # Keep the official Google account method independent of ambient API keys.
@@ -105,6 +106,9 @@ def run_auth(command=None, timeout=330, home=HOME, cwd=WORK):
         methods = hello.get("authMethods",[]) if isinstance(hello,dict) else []
         if not any(isinstance(x,dict) and x.get("id") == "oauth-personal" for x in methods):
             raise RuntimeError("A CLI nao anunciou login Google pessoal. Use a alternativa manual.")
+        if probe:
+            say("ACP_INIT_OK")
+            return 0
         say("Entre com Google no navegador quando o link aparecer.")
         request(2, "authenticate", {"methodId":"oauth-personal"})
         response(2, timeout)
@@ -136,4 +140,4 @@ def run_auth(command=None, timeout=330, home=HOME, cwd=WORK):
 if __name__ == "__main__":
     signal.signal(signal.SIGTERM, lambda *_: STOP.set())
     signal.signal(signal.SIGINT, lambda *_: STOP.set())
-    raise SystemExit(run_auth())
+    raise SystemExit(run_auth(probe='--probe' in sys.argv))
