@@ -26,7 +26,7 @@ public class RuntimeSmokeTest {
                 AtomicReference<String> value=new AtomicReference<>("");
                 scenario.onActivity(a->{
                     WebView web=(WebView)((android.view.ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);
-                    web.evaluateJavascript("(function(){try{if(typeof window.Terminal!=='function'||typeof authPoll!=='function')return false;var el=document.createElement('div');el.style.width='300px';el.style.height='200px';document.body.appendChild(el);var t=new window.Terminal({cols:30,rows:5});t.open(el);var ok=!!el.querySelector('.xterm');t.dispose();el.remove();return ok&&!!document.querySelector('#planner-agent select[data-field=model]')&&!!document.querySelector('#reviewer-agent select[data-field=provider]')&&!!document.querySelector('#workers select[data-field=model]')&&!!document.getElementById('add-attachment')&&typeof NativeDesk.attachments==='function'}catch(e){return false}})()",result->{value.set(result);latch.countDown();});
+                    web.evaluateJavascript("(function(){try{if(typeof window.Terminal!=='function'||typeof authPoll!=='function')return false;var el=document.createElement('div');el.style.width='300px';el.style.height='200px';document.body.appendChild(el);var t=new window.Terminal({cols:30,rows:5});t.open(el);var ok=!!el.querySelector('.xterm');t.dispose();el.remove();return ok&&!!document.querySelector('#planner-agent select[data-field=model]')&&!!document.querySelector('#reviewer-agent select[data-field=provider]')&&!!document.querySelector('#workers select[data-field=model]')&&!!document.getElementById('add-attachment')&&typeof NativeDesk.attachments==='function'&&typeof NativeDesk.submitGeminiCode==='function'&&typeof submitGeminiCode==='function'&&document.getElementById('gemini-code').type==='password'&&document.getElementById('gemini-code-box').classList.contains('hidden')}catch(e){return false}})()",result->{value.set(result);latch.countDown();});
                 });
                 if(latch.await(5,TimeUnit.SECONDS)&&"true".equals(value.get())){ready=true;break;}
                 SystemClock.sleep(500);
@@ -40,8 +40,15 @@ public class RuntimeSmokeTest {
             long until=SystemClock.elapsedRealtime()+480000;
             while(SystemClock.elapsedRealtime()<until) {
                 if("online".equals(RuntimeService.phase)) {
-                    try {assertNotNull(RuntimeService.instance);boolean ok=RuntimeService.instance.probeGeminiAcp();assertTrue("Gemini CLI ACP handshake failed",ok);}
-                    catch(Exception e){fail("Gemini ACP probe error: "+e.getClass().getSimpleName());}
+                    try {
+                        assertNotNull(RuntimeService.instance);
+                        assertFalse("Stale authorization session accepted",RuntimeService.instance.submitGeminiCode(-1,"fixture-code"));
+                        boolean ok=RuntimeService.instance.probeGeminiLogin();
+                        final String[] diagnostic={""};
+                        scenario.onActivity(a->diagnostic[0]=RuntimeService.state(a).optString("log"));
+                        assertTrue("Gemini CLI manual-login PTY probe failed: "+diagnostic[0],ok);
+                    }
+                    catch(Exception e){fail("Gemini login probe error: "+e.getClass().getSimpleName());}
                     return;
                 }
                 if("failed".equals(RuntimeService.phase))break;
