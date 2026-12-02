@@ -306,7 +306,7 @@ public final class RuntimeService extends Service {
         }catch(Exception e){networkCallback=null;record("[rede] Monitor de rede indisponivel.");}
     }
     boolean probeAgy() throws Exception{
-        Process check=spawn("/bin/sh","-c","set -e; command -v agy; agy --version; agy acp --help > /tmp/agy-help.txt; grep -q -- --login /tmp/agy-help.txt; rm -f /tmp/agy-help.txt");
+        Process check=spawn("/bin/sh","-c","set -e; command -v agy; agy --version; agy acp --help > /tmp/agy-help.txt 2>&1; if ! grep -q -- --login /tmp/agy-help.txt; then cat /tmp/agy-help.txt; exit 1; fi; rm -f /tmp/agy-help.txt");
         try{
             Future<?> output=IO.submit(()->drain(check,"[Antigravity probe]"));
             if(!check.waitFor(60,TimeUnit.SECONDS)){terminate(check);return false;}
