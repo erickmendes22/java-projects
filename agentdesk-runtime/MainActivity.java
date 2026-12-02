@@ -77,9 +77,11 @@ public class MainActivity extends Activity {
                 switch(name){
                     case "start":try{startRuntime();}catch(Exception e){notifyText(e.getMessage());}break;
                     case "stop":new AlertDialog.Builder(MainActivity.this).setTitle("Parar motor?").setMessage("As tarefas em andamento serão interrompidas. O trabalho local permanece salvo.").setPositiveButton("Parar",(d,w)->stopService(new Intent(MainActivity.this,RuntimeService.class))).setNegativeButton("Cancelar",null).show();break;
-                    case "codex":case "gemini":case "github":if(RuntimeService.instance==null||!"online".equals(RuntimeService.phase)){notifyText("Inicie o motor primeiro.");break;}RuntimeService.instance.login(name);break;
+                    case "codex":case "codex-device":case "gemini":case "gemini-manual":case "github":if(RuntimeService.instance==null||!"online".equals(RuntimeService.phase)){notifyText("Inicie o motor primeiro.");break;}RuntimeService.instance.login(name);break;
                     case "auth-close":if(RuntimeService.instance!=null)RuntimeService.instance.stopAuth();break;
                     case "auth-browser":String u=RuntimeService.authState(0).optString("url","");if(!u.isEmpty())openUrl(u);else notifyText("Aguardando link de autorizacao.");break;
+                    case "auth-copy-url":String link=RuntimeService.authState(0).optString("url","");if(!link.isEmpty()){ClipboardManager cb=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cb.setPrimaryClip(ClipData.newPlainText("Autorizacao",link));notifyText("Link copiado. Abra somente no seu navegador.");}else notifyText("Aguardando link de autorizacao.");break;
+                    case "codex-security":openUrl("https://chatgpt.com/#settings/Security");break;
                     case "diagnostics":Intent save=new Intent(Intent.ACTION_CREATE_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("text/plain").putExtra(Intent.EXTRA_TITLE,"agentdesk-diagnostico.txt");startActivityForResult(save,8);break;
                     default:notifyText("Acao desconhecida.");
                 }
