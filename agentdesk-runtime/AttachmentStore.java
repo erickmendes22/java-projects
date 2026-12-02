@@ -59,14 +59,14 @@ final class AttachmentStore {
         j.put("id",dir.getName());return j;
     }
     JSONArray list(){
-        synchronized(LOCK){
-            JSONArray a=new JSONArray();File[] dirs=base.listFiles();
-            if(dirs!=null){
-                Arrays.sort(dirs,(x,y)->Long.compare(y.lastModified(),x.lastModified()));
-                for(File d:dirs){try{JSONObject j=metadata(d);if(j!=null)a.put(j);}catch(Exception ignored){}}
-            }
-            return a;
+        // Imports become visible only after an atomic directory rename.
+        // Do not block the WebView's synchronous status poll on a large copy.
+        JSONArray a=new JSONArray();File[] dirs=base.listFiles();
+        if(dirs!=null){
+            Arrays.sort(dirs,(x,y)->Long.compare(y.lastModified(),x.lastModified()));
+            for(File d:dirs){try{JSONObject j=metadata(d);if(j!=null)a.put(j);}catch(Exception ignored){}}
         }
+        return a;
     }
     JSONObject add(Uri uri)throws Exception{
         synchronized(LOCK){
