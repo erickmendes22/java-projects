@@ -1,0 +1,304 @@
+package com.agentdesk.mobile;
+
+import android.app.*;
+import android.content.*;
+import android.net.*;
+import android.os.*;
+import android.system.Os;
+import org.json.*;
+import java.io.*;
+import java.net.*;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
+import java.util.*;
+import java.util.concurrent.*;
+import java.util.regex.*;
+import java.util.zip.*;
+
+public final class RuntimeService extends Service {
+    static final int PORT = 18765;
+    static final String VERSION = "0.2.0";
+    private static final int NOTIFICATION = 202;
+    private static final Object LOCK = new Object();
+    private static final ExecutorService IO = Executors.newCachedThreadPool();
+    static volatile RuntimeService instance;
+    static volatile String phase = "idle";
+    static volatile String message = "Ambiente ainda nao iniciado.";
+    private static volatile String diagnostic = "";
+    private static final int LIMIT = 42000;
+    private volatile Process motor, probe, auth;
+    private volatile boolean closing;
+    private File base, workspace, root;
+    private String token;
+    private PowerManager.WakeLock wake;
+    private static final Object AUTH = new Object();
+    private static ByteArrayOutputStream transcript = new ByteArrayOutputStream();
+    private static long offset = 0, session = 0;
+    private static volatile String provider = "", authMessage = "";
+    private static volatile boolean authActive;
+    private static volatile String authUrl = "";
+    private static final Pattern URL = Pattern.compile("https://[^\\s\\u001b<>\"']{4,3500}");
+    private static final Pattern SECRET = Pattern.compile("(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{25,})");
+
+    static void requestStart(Context ctx) {
+        Intent i = new Intent(ctx, RuntimeService.class);
+        ctx.startForegroundService(i);
+    }
+    static JSONObject state(Context ctx) {
+        JSONObject j = new JSONObject();
+        try {
+            String log = diagnostic;
+            if (log.isEmpty()) log = ctx.getSharedPreferences("desk", MODE_PRIVATE).getString("runtime_diagnostic", "");
+            j.put("phase",phase).put("result",message).put("log",log)
+             .put("installed",new File(ctx.getFilesDir(),"linux-v2/ready").isFile());
+        } catch(Exception ignored) {}
+        return j;
+    }
+    private void record(String text) {
+        synchronized(LOCK) {
+            String clean = SECRET.matcher(text).replaceAll("[segredo ocultado]");
+            diagnostic += new java.text.SimpleDateFormat("HH:mm:ss",Locale.ROOT).format(new Date())+" "+clean+"\n";
+            if(diagnostic.length()>LIMIT) diagnostic=diagnostic.substring(diagnostic.length()-LIMIT);
+            getSharedPreferences("desk",MODE_PRIVATE).edit().putString("runtime_diagnostic",diagnostic).apply();
+        }
+    }
+    private void stage(String value, String detail) {
+        phase=value; message=detail; record(detail);
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        nm.notify(NOTIFICATION,notification(detail));
+    }
+    private Notification notification(String text) {
+        Intent open=new Intent(this,MainActivity.class);
+        PendingIntent p=PendingIntent.getActivity(this,1,open,PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        PendingIntent stop=PendingIntent.getService(this,2,new Intent(this,RuntimeService.class).setAction("stop"),PendingIntent.FLAG_UPDATE_CURRENT|PendingIntent.FLAG_IMMUTABLE);
+        return new Notification.Builder(this,"agentdesk_engine").setSmallIcon(android.R.drawable.stat_notify_sync)
+            .setContentTitle("AgentDesk · Motor local").setContentText(text).setContentIntent(p)
+            .setOngoing(true).addAction(new Notification.Action.Builder(null,"Parar",stop).build()).build();
+    }
+    @Override public void onCreate() {
+        super.onCreate(); instance=this; closing=false;
+        NotificationManager nm=getSystemService(NotificationManager.class);
+        nm.createNotificationChannel(new NotificationChannel("agentdesk_engine","Motor local",NotificationManager.IMPORTANCE_LOW));
+        startForeground(NOTIFICATION,notification("Preparando ambiente..."));
+        base=getFilesDir(); workspace=new File(base,"workspace"); root=new File(base,"linux-v2");
+        token=getSharedPreferences("desk",MODE_PRIVATE).getString("rpc",null);
+    }
+    @Override public int onStartCommand(Intent intent,int flags,int id) {
+        if(intent!=null && "stop".equals(intent.getAction())) {stopSelf();return START_NOT_STICKY;}
+        synchronized(LOCK) {
+            if("preparing".equals(phase)||"starting".equals(phase)||"online".equals(phase)) return START_NOT_STICKY;
+            diagnostic=""; phase="preparing"; message="Verificando ambiente Linux...";
+        }
+        IO.execute(this::launch);
+        return START_NOT_STICKY;
+    }
+    @Override public IBinder onBind(Intent i){return null;}
+    private static void mkdir(File f) throws IOException {
+        if(!f.isDirectory() && !f.mkdirs()) throw new IOException("Falha ao criar "+f.getName());
+    }
+    private static void write(File f,String s) throws IOException {
+        mkdir(f.getParentFile());
+        try(FileOutputStream out=new FileOutputStream(f)){out.write(s.getBytes(StandardCharsets.UTF_8));}
+    }
+    private static void delete(File f) throws IOException {
+        if(!Files.isSymbolicLink(f.toPath()) && f.isDirectory()) {
+            File[] items=f.listFiles(); if(items!=null) for(File child:items) delete(child);
+        }
+        if(Files.exists(f.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS) && !f.delete()) throw new IOException("Nao foi possivel remover "+f.getName());
+    }
+    private static File safe(File dir,String path) throws IOException {
+        if(path.startsWith("/")||path.indexOf('\0')>=0)throw new IOException("Caminho invalido");
+        File file=new File(dir,path);
+        if(!file.getCanonicalPath().startsWith(dir.getCanonicalPath()+File.separator))throw new IOException("Arquivo fora do runtime");
+        return file;
+    }
+    private void install() throws Exception {
+        if(new File(root,"ready").isFile()) return;
+        if(base.getUsableSpace()<1700L*1024*1024)throw new IOException("Espaco insuficiente. Libere pelo menos 1,7 GB.");
+        File stageDir=new File(base,"linux-v2-staging");
+        delete(stageDir); mkdir(stageDir);
+        stage("preparing","Extraindo Linux, Git e agentes do APK...");
+        String abi;
+        if(Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a"))abi="arm64";
+        else if(Arrays.asList(Build.SUPPORTED_ABIS).contains("x86_64"))abi="x86_64";
+        else throw new IOException("Este APK requer Android de 64 bits.");
+        String manifest=null;
+        int count=0;
+        try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(getAssets().open("runtime-"+abi+".zip"),65536))) {
+            ZipEntry entry;
+            byte[] buf=new byte[65536];
+            while((entry=zip.getNextEntry())!=null) {
+                if(closing) throw new IOException("Instalacao interrompida");
+                String name=entry.getName();
+                if(name.equals("manifest.json")) {
+                    ByteArrayOutputStream tmp=new ByteArrayOutputStream();
+                    int n;while((n=zip.read(buf))!=-1){if(tmp.size()+n>16000000)throw new IOException("Manifesto excede limite");tmp.write(buf,0,n);}
+                    manifest=tmp.toString("UTF-8");
+                } else {
+                    if(!name.startsWith("rootfs/")&&!name.startsWith("host/"))throw new IOException("Entrada inesperada no runtime");
+                    File file=safe(stageDir,name);
+                    if(entry.isDirectory())mkdir(file);
+                    else {mkdir(file.getParentFile());try(FileOutputStream out=new FileOutputStream(file)){int n;while((n=zip.read(buf))!=-1)out.write(buf,0,n);}}
+                    count++;
+                    if(count%1000==0)message="Preparando ambiente: "+count+" arquivos extraidos";
+                }
+                zip.closeEntry();
+            }
+        }
+        if(manifest==null)throw new IOException("Runtime sem manifesto");
+        JSONObject m=new JSONObject(manifest);
+        JSONArray executables=m.getJSONArray("executables");
+        for(int i=0;i<executables.length();i++)Os.chmod(safe(stageDir,executables.getString(i)).getPath(),0700);
+        JSONArray links=m.getJSONArray("links");
+        // Links are created only after writing regular files, never followed during extraction.
+        List<File> paths=new ArrayList<>();
+        for(int i=0;i<links.length();i++){
+            JSONArray a=links.getJSONArray(i);File f=safe(stageDir,a.getString(0));mkdir(f.getParentFile());paths.add(f);
+        }
+        for(int i=0;i<links.length();i++){
+            File f=paths.get(i); if(Files.exists(f.toPath(),java.nio.file.LinkOption.NOFOLLOW_LINKS))throw new IOException("Link sobrepoe arquivo");
+            Os.symlink(links.getJSONArray(i).getString(1),f.getPath());
+        }
+        if(!new File(stageDir,"host/proot").isFile()||!new File(stageDir,"host/loader").isFile()||!new File(stageDir,"rootfs/usr/bin/python3").exists())throw new IOException("Runtime incompleto");
+        write(new File(stageDir,"ready"),VERSION);
+        delete(root);
+        if(!stageDir.renameTo(root))throw new IOException("Falha ao ativar runtime");
+        record("Runtime extraido: "+count+" arquivos. ABI "+abi);
+    }
+    private void setupWorkspace() throws Exception {
+        mkdir(workspace);mkdir(new File(workspace,"home"));mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
+        mkdir(new File(root,"rootfs/opt/agentdesk"));mkdir(new File(root,"rootfs/root"));mkdir(new File(root,"rootfs/tmp"));
+        File runner=new File(workspace,"runner.py");
+        try(InputStream in=getAssets().open("runner.py");FileOutputStream out=new FileOutputStream(runner)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
+        write(new File(workspace,"token"),token+"\n");Os.chmod(new File(workspace,"token").getPath(),0600);
+        write(new File(workspace,"browser"),"#!/bin/sh\nprintf '%s\\n' \"$1\" > /opt/agentdesk/browser.url\n");
+        Os.chmod(new File(workspace,"browser").getPath(),0700);
+        StringBuilder dns=new StringBuilder();
+        try {
+            ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+            LinkProperties lp=cm.getLinkProperties(cm.getActiveNetwork());
+            if(lp!=null)for(InetAddress ip:lp.getDnsServers())dns.append("nameserver ").append(ip.getHostAddress().split("%")[0]).append('\n');
+        }catch(Exception ignored){}
+        if(dns.length()==0)dns.append("nameserver 1.1.1.1\nnameserver 8.8.8.8\n");
+        write(new File(root,"rootfs/etc/resolv.conf"),dns.toString());
+        write(new File(root,"rootfs/etc/hosts"),"127.0.0.1 localhost\n::1 localhost\n");
+        write(new File(root,"rootfs/etc/hostname"),"agentdesk\n");
+    }
+    private Process spawn(String... args) throws IOException {
+        ArrayList<String> cmd=new ArrayList<>(Arrays.asList(new File(root,"host/proot").getPath(),
+          "--kill-on-exit","--link2symlink","--sysvipc","-0","-r",new File(root,"rootfs").getPath(),"-w","/root",
+          "-b","/dev","-b","/proc","-b","/sys","-b",workspace.getPath()+":/opt/agentdesk",
+          "-b",new File(workspace,"home").getPath()+":/root",
+          "/usr/bin/env","-i","HOME=/root","USER=root","LOGNAME=root","LANG=C.UTF-8","TERM=xterm-256color",
+          "PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin","BROWSER=/opt/agentdesk/browser","GH_BROWSER=/opt/agentdesk/browser",
+          "TMPDIR=/tmp","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"));
+        cmd.addAll(Arrays.asList(args));
+        ProcessBuilder pb=new ProcessBuilder(cmd).directory(root).redirectErrorStream(true);
+        Map<String,String> env=pb.environment();
+        env.remove("LD_PRELOAD");
+        env.put("LD_LIBRARY_PATH",new File(root,"host/lib").getPath());
+        env.put("PROOT_LOADER",new File(root,"host/loader").getPath());
+        if(new File(root,"host/loader32").isFile())env.put("PROOT_LOADER_32",new File(root,"host/loader32").getPath());
+        env.put("PROOT_TMP_DIR",new File(workspace,"tmp").getPath());
+        env.put("PROOT_L2S_DIR",new File(workspace,"l2s").getPath());
+        env.put("TMPDIR",new File(workspace,"tmp").getPath());
+        return pb.start();
+    }
+    private void drain(Process p,String tag) {
+        try(BufferedReader in=new BufferedReader(new InputStreamReader(p.getInputStream(),StandardCharsets.UTF_8))){
+            String line;while((line=in.readLine())!=null)record(tag+" "+line);
+        }catch(IOException e){if(!closing)record(tag+" "+e);}
+    }
+    private boolean healthy() {
+        HttpURLConnection c=null;
+        try {
+            c=(HttpURLConnection)new java.net.URL("http://127.0.0.1:"+PORT+"/health").openConnection();
+            c.setConnectTimeout(1200);c.setReadTimeout(1200);c.setRequestProperty("Authorization","Bearer "+token);
+            if(c.getResponseCode()!=200)return false;
+            try(InputStream in=c.getInputStream()){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[512];int n;while((n=in.read(buf))!=-1){if(b.size()+n>4096)return false;b.write(buf,0,n);}JSONObject j=new JSONObject(b.toString("UTF-8"));return j.optBoolean("ok")&&VERSION.equals(j.optString("version"));}
+        }catch(Exception e){return false;}finally{if(c!=null)c.disconnect();}
+    }
+    private void launch(){
+        try {
+            if(token==null||!token.matches("[a-f0-9]{64}"))throw new IOException("Token local invalido");
+            PowerManager pm=getSystemService(PowerManager.class);
+            wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AgentDesk:Engine");wake.acquire();
+            install();if(closing)return;setupWorkspace();
+            stage("starting","Verificando Python, Git, Node, Codex, Gemini e GitHub CLI...");
+            probe=spawn("/bin/sh","-c","set -e; python3 -c 'import subprocess; subprocess.check_call([\"/bin/true\"]); print(\"Python e subprocessos OK\")'; git --version; node --version; codex --version; gemini --version; gh --version; script --version");
+            final Process check=probe;Future<?> output=IO.submit(()->drain(check,"[preflight]"));
+            if(!check.waitFor(150,TimeUnit.SECONDS)){check.destroyForcibly();throw new IOException("Tempo limite na verificacao do runtime");}
+            output.get(10,TimeUnit.SECONDS);
+            if(check.exitValue()!=0)throw new IOException("Verificacao do ambiente falhou: codigo "+check.exitValue()+". Consulte o diagnostico.");
+            if(closing)return;
+            stage("starting","Iniciando coordenador local...");
+            motor=spawn("/usr/bin/python3","-u","/opt/agentdesk/runner.py","--root","/opt/agentdesk/data","--token-file","/opt/agentdesk/token","--port",String.valueOf(PORT));
+            final Process active=motor;IO.execute(()->drain(active,"[motor]"));
+            long until=SystemClock.elapsedRealtime()+45000;
+            while(!closing&&active.isAlive()&&SystemClock.elapsedRealtime()<until){if(healthy()){stage("online","Motor ativo. Conecte suas contas.");break;}Thread.sleep(400);}
+            if(!"online".equals(phase))throw new IOException("Coordenador nao respondeu ao teste autenticado");
+            int code=active.waitFor();if(!closing)throw new IOException("Motor encerrado: codigo "+code);
+        }catch(Exception e){
+            if(!closing){stage("failed","Falha: "+e.getMessage());if(motor!=null)motor.destroyForcibly();if(probe!=null)probe.destroyForcibly();releaseWake();}
+        }
+    }
+    private void releaseWake(){PowerManager.WakeLock w=wake;if(w!=null&&w.isHeld())w.release();}
+    private static boolean allowedAuthUrl(String s){
+        try{Uri u=Uri.parse(s);String h=u.getHost();return "https".equals(u.getScheme())&&h!=null&&(h.equals("github.com")||h.equals("auth.openai.com")||h.equals("chatgpt.com")||h.equals("accounts.google.com")||h.equals("oauth2.googleapis.com"));}catch(Exception e){return false;}
+    }
+    static JSONObject authState(long cursor) {
+        synchronized(AUTH) {
+            try {
+                RuntimeService s=instance;
+                if(s!=null&&s.workspace!=null) {
+                    File request=new File(s.workspace,"browser.url");
+                    if(request.isFile()&&request.length()<8192){String u=new String(Files.readAllBytes(request.toPath()),StandardCharsets.UTF_8).trim();if(allowedAuthUrl(u))authUrl=u;}
+                }
+                byte[] bytes=transcript.toByteArray();
+                int start=(int)Math.max(0,Math.min(bytes.length,cursor-offset));
+                byte[] more=Arrays.copyOfRange(bytes,start,bytes.length);
+                return new JSONObject().put("session",session).put("active",authActive).put("provider",provider).put("message",authMessage).put("url",authUrl)
+                    .put("offset",offset+bytes.length).put("data",android.util.Base64.encodeToString(more,android.util.Base64.NO_WRAP));
+            }catch(Exception e){return new JSONObject();}
+        }
+    }
+    void login(String name) {
+        if(!"online".equals(phase)){authMessage="Inicie o motor primeiro.";return;}
+        final String command;
+        switch(name){case "codex":command="codex login --device-auth";break;case "github":command="gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git";break;case "gemini":command="NO_BROWSER=true gemini";break;default:return;}
+        synchronized(AUTH) {
+            if(authActive){authMessage="Uma autorizacao ja esta em andamento.";return;}
+            authActive=true;provider=name;authUrl="";authMessage="Aguardando autorizacao oficial";transcript=new ByteArrayOutputStream();offset=0;session++;
+            new File(workspace,"browser.url").delete();
+        }
+        IO.execute(()->{
+            try {
+                auth=spawn("/usr/bin/script","-qefc","stty cols 52 rows 20; "+command,"/dev/null");
+                try(InputStream in=auth.getInputStream()){
+                    byte[] buf=new byte[4096];int n;
+                    while((n=in.read(buf))!=-1){
+                        synchronized(AUTH){
+                            transcript.write(buf,0,n);
+                            if(transcript.size()>256000){byte[] old=transcript.toByteArray();int cut=old.length-180000;offset+=cut;transcript.reset();transcript.write(old,cut,old.length-cut);}
+                            byte[] all=transcript.toByteArray();
+                            String tail=new String(all,Math.max(0,all.length-12000),Math.min(12000,all.length),StandardCharsets.UTF_8);
+                            Matcher matcher=URL.matcher(tail.replaceAll("\\u001B\\[[0-?]*[ -/]*[@-~]",""));
+                            while(matcher.find()){String u=matcher.group().replaceAll("[).,]+$","");if(allowedAuthUrl(u))authUrl=u;}
+                        }
+                    }
+                }
+                int code=auth.waitFor();authMessage=code==0?"Sessao concluida. Verifique a conta.":"Sessao encerrada (codigo "+code+"). Confira a mensagem da CLI.";
+            }catch(Exception e){authMessage="Falha na autorizacao: "+e.getMessage();}
+            finally{authActive=false;auth=null;}
+        });
+    }
+    void input(byte[] data) {
+        Process p=auth;if(p==null||!authActive||data.length>8192)return;
+        IO.execute(()->{try{synchronized(AUTH){p.getOutputStream().write(data);p.getOutputStream().flush();}}catch(IOException ignored){}});
+    }
+    void stopAuth(){Process p=auth;if(p!=null)p.destroy();}
+    @Override public void onDestroy(){
+        closing=true;if(auth!=null)auth.destroyForcibly();if(probe!=null)probe.destroyForcibly();if(motor!=null)motor.destroyForcibly();releaseWake();
+        phase="idle";message="Motor parado.";authActive=false;instance=null;super.onDestroy();
+    }
+}
