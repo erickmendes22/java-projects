@@ -41,7 +41,16 @@ def run_auth(command=None, timeout=330, home=HOME, cwd=WORK, probe=False):
         env.pop(key, None)
     env.update(GEMINI_CLI_HOME=str(home), HOME=str(home))
     cwd.mkdir(parents=True, exist_ok=True)
-    proc = subprocess.Popen(command or ["gemini", "--acp", "--skip-trust"], cwd=cwd, env=env,
+    if command is None:
+        try:
+            help_text=subprocess.run(["gemini","--help"],cwd=cwd,env=env,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,text=True,errors="replace",timeout=35).stdout
+            flag="--acp" if re.search(r"(?<![\w-])--acp\b",help_text) else "--experimental-acp"
+            command=["gemini",flag,"--skip-trust"]
+            say("Modo de protocolo: "+flag)
+        except (OSError,subprocess.SubprocessError):
+            say("Nao foi possivel consultar os argumentos da CLI.")
+            return 1
+    proc = subprocess.Popen(command, cwd=cwd, env=env,
                             stdin=subprocess.PIPE, stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                             text=True, errors="replace", bufsize=1, start_new_session=True)
     def read(stream, kind):
@@ -101,14 +110,18 @@ def run_auth(command=None, timeout=330, home=HOME, cwd=WORK, probe=False):
         raise RuntimeError("Autorizacao cancelada ou tempo limite atingido.")
     try:
         say("Conectando ao Gemini CLI...")
-        request(1, "initialize", {"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"agentdesk","version":"0.2.2"}})
+        request(1, "initialize", {"protocolVersion":1,"clientCapabilities":{},"clientInfo":{"name":"agentdesk","version":"0.3.0"}})
         hello = response(1, 40)
-        methods = hello.get("authMethods",[]) if isinstance(hello,dict) else []
-        if not any(isinstance(x,dict) and x.get("id") == "oauth-personal" for x in methods):
-            raise RuntimeError("A CLI nao anunciou login Google pessoal. Use a alternativa manual.")
+        if not isinstance(hello,dict) or hello.get("protocolVersion")!=1:
+            raise RuntimeError("Resposta initialize ACP invalida.")
+        methods = hello.get("authMethods",[])
+        personal = any(isinstance(x,dict) and x.get("id") == "oauth-personal" for x in methods)
         if probe:
             say("ACP_INIT_OK")
+            say("Login pessoal anunciado: "+str(personal))
             return 0
+        if not personal:
+            raise RuntimeError("A Gemini CLI legada nao anunciou login Google pessoal. Use Antigravity.")
         say("Entre com Google no navegador quando o link aparecer.")
         request(2, "authenticate", {"methodId":"oauth-personal"})
         response(2, timeout)
