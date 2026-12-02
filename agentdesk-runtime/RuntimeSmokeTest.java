@@ -26,12 +26,12 @@ public class RuntimeSmokeTest {
                 AtomicReference<String> value=new AtomicReference<>("");
                 scenario.onActivity(a->{
                     WebView web=(WebView)((android.view.ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);
-                    web.evaluateJavascript("(function(){try{if(typeof window.Terminal!=='function'||typeof authPoll!=='function')return false;var el=document.createElement('div');el.style.width='300px';el.style.height='200px';document.body.appendChild(el);var t=new window.Terminal({cols:30,rows:5});t.open(el);var ok=!!el.querySelector('.xterm');t.dispose();el.remove();return ok}catch(e){return false}})()",result->{value.set(result);latch.countDown();});
+                    web.evaluateJavascript("(function(){try{if(typeof window.Terminal!=='function'||typeof authPoll!=='function')return false;var el=document.createElement('div');el.style.width='300px';el.style.height='200px';document.body.appendChild(el);var t=new window.Terminal({cols:30,rows:5});t.open(el);var ok=!!el.querySelector('.xterm');t.dispose();el.remove();return ok&&!!document.querySelector('#planner-agent select[data-field=model]')&&!!document.querySelector('#reviewer-agent select[data-field=provider]')&&!!document.querySelector('#workers select[data-field=model]')&&!!document.getElementById('add-attachment')&&typeof NativeDesk.attachments==='function'}catch(e){return false}})()",result->{value.set(result);latch.countDown();});
                 });
                 if(latch.await(5,TimeUnit.SECONDS)&&"true".equals(value.get())){ready=true;break;}
                 SystemClock.sleep(500);
             }
-            assertTrue("WebView blocked or failed to render xterm",ready);
+            assertTrue("WebView terminal or task controls failed to render",ready);
         }
     }
     @Test public void installedRuntimeStartsAndChecksAllClis() {
@@ -40,7 +40,7 @@ public class RuntimeSmokeTest {
             long until=SystemClock.elapsedRealtime()+480000;
             while(SystemClock.elapsedRealtime()<until) {
                 if("online".equals(RuntimeService.phase)) {
-                    try {assertNotNull(RuntimeService.instance);assertTrue("Gemini CLI ACP handshake failed",RuntimeService.instance.probeGeminiAcp());}
+                    try {assertNotNull(RuntimeService.instance);boolean ok=RuntimeService.instance.probeGeminiAcp();assertTrue("Gemini CLI ACP handshake failed",ok);}
                     catch(Exception e){fail("Gemini ACP probe error: "+e.getClass().getSimpleName());}
                     return;
                 }
