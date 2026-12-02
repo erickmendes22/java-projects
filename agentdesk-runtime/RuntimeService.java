@@ -18,7 +18,7 @@ import java.util.zip.*;
 
 public final class RuntimeService extends Service {
     static final int PORT = 18765;
-    static final String VERSION = "0.2.1";
+    static final String VERSION = "0.2.2";
     private static final int NOTIFICATION = 202;
     private static final Object LOCK = new Object();
     private static final ExecutorService IO = Executors.newCachedThreadPool();
@@ -37,6 +37,10 @@ public final class RuntimeService extends Service {
     private static long offset = 0, session = 0;
     private static volatile String provider = "", authMessage = "", authMode = "";
     private static volatile boolean authActive;
+    private static boolean authStopping;
+    private String pendingLogin;
+    private long authStarted;
+    private boolean manualReady;
     private static volatile String authUrl = "";
     private static final Pattern URL = Pattern.compile("https://[^\\s\\u001b<>\"']{4,3500}");
     private static final Pattern SECRET = Pattern.compile("(?:gh[pousr]_[A-Za-z0-9_]{20,}|github_pat_[A-Za-z0-9_]{20,}|sk-[A-Za-z0-9_-]{20,}|AIza[A-Za-z0-9_-]{25,})");
@@ -170,8 +174,10 @@ public final class RuntimeService extends Service {
     private void setupWorkspace() throws Exception {
         mkdir(workspace);mkdir(new File(workspace,"auth-work"));mkdir(new File(workspace,"home"));mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
         mkdir(new File(root,"rootfs/opt/agentdesk"));mkdir(new File(root,"rootfs/root"));mkdir(new File(root,"rootfs/tmp"));
-        File runner=new File(workspace,"runner.py");
-        try(InputStream in=getAssets().open("runner.py");FileOutputStream out=new FileOutputStream(runner)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
+        for(String name:new String[]{"runner.py","auth_bridge.py"}){
+            File destination=new File(workspace,name);
+            try(InputStream in=getAssets().open(name);FileOutputStream out=new FileOutputStream(destination)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
+        }
         write(new File(workspace,"token"),token+"\n");Os.chmod(new File(workspace,"token").getPath(),0600);
         write(new File(workspace,"browser"),"#!/bin/sh\numask 077\nfor arg do\n case \"$arg\" in https://*) printf '%s\\n' \"$arg\" > /opt/agentdesk/browser.url.tmp && mv /opt/agentdesk/browser.url.tmp /opt/agentdesk/browser.url; exit 0;; esac\ndone\nexit 1\n");
         Os.chmod(new File(workspace,"browser").getPath(),0700);
@@ -191,7 +197,7 @@ public final class RuntimeService extends Service {
           "--kill-on-exit","--link2symlink","--sysvipc","-0","-r",new File(root,"rootfs").getPath(),"-w","/root",
           "-b","/dev","-b","/proc","-b","/sys","-b",workspace.getPath()+":/opt/agentdesk",
           "-b",new File(workspace,"home").getPath()+":/root",
-          "/usr/bin/env","-i","HOME=/root","USER=root","LOGNAME=root","LANG=C.UTF-8","TERM=xterm-256color",
+          "/usr/bin/env","-i","HOME=/root","GEMINI_CLI_HOME=/root","USER=root","LOGNAME=root","LANG=C.UTF-8","TERM=xterm-256color",
           "PATH=/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin","BROWSER=/opt/agentdesk/browser","GH_BROWSER=/opt/agentdesk/browser",
           "TMPDIR=/tmp","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"));
         cmd.addAll(Arrays.asList(args));
@@ -271,15 +277,41 @@ public final class RuntimeService extends Service {
                 RuntimeService s=instance;
                 if(s!=null&&s.workspace!=null) {
                     File request=new File(s.workspace,"browser.url");
-                    if(request.isFile()&&request.length()<8192){String u=new String(Files.readAllBytes(request.toPath()),StandardCharsets.UTF_8).trim();if(authActive&&allowedAuthUrl(u,authMode))authUrl=u;}
+                    if(request.isFile()&&request.length()<8192){String u=new String(Files.readAllBytes(request.toPath()),StandardCharsets.UTF_8).trim();if(authActive&&!authStopping&&allowedAuthUrl(u,authMode))authUrl=u;}
                 }
                 byte[] bytes=transcript.toByteArray();
                 int start=(int)Math.max(0,Math.min(bytes.length,cursor-offset));
                 byte[] more=Arrays.copyOfRange(bytes,start,bytes.length);
-                return new JSONObject().put("session",session).put("active",authActive).put("provider",provider).put("message",authMessage).put("mode",authMode).put("url",authActive?authUrl:"")
+                return new JSONObject().put("session",session).put("active",authActive).put("provider",provider).put("message",authMessage).put("mode",authMode).put("stopping",authStopping).put("url",authActive&&!authStopping?authUrl:"")
                     .put("offset",offset+bytes.length).put("data",android.util.Base64.encodeToString(more,android.util.Base64.NO_WRAP));
             }catch(Exception e){return new JSONObject();}
         }
+    }
+    private boolean geminiCredentialsSaved() {
+        try {
+            File dir=new File(workspace,"home/.gemini");
+            File creds=new File(dir,"oauth_creds.json"), settings=new File(dir,"settings.json");
+            if(!creds.isFile()||!settings.isFile()||creds.length()>1048576||settings.length()>1048576)return false;
+            JSONObject credential=new JSONObject(new String(Files.readAllBytes(creds.toPath()),StandardCharsets.UTF_8));
+            JSONObject config=new JSONObject(new String(Files.readAllBytes(settings.toPath()),StandardCharsets.UTF_8));
+            JSONObject security=config.optJSONObject("security");
+            JSONObject authConfig=security==null?null:security.optJSONObject("auth");
+            boolean stored=!credential.optString("refresh_token","").isEmpty()||!credential.optString("access_token","").isEmpty();
+            return stored&&authConfig!=null&&"oauth-personal".equals(authConfig.optString("selectedType"));
+        }catch(Exception ignored){return false;}
+    }
+    private static void terminate(Process p){
+        if(p==null)return;
+        try{
+            p.destroy();
+            if(!p.waitFor(3,TimeUnit.SECONDS)){p.destroyForcibly();p.waitFor(3,TimeUnit.SECONDS);}
+        }catch(Exception ignored){p.destroyForcibly();}
+    }
+    private void requestAuthStopLocked(String reason){
+        if(!authActive)return;
+        authStopping=true;authUrl="";authMessage=reason;
+        Process p=auth;
+        if(p!=null)IO.execute(()->terminate(p));
     }
     void login(String name) {
         if(!"online".equals(phase)){authMessage="Inicie o motor primeiro.";return;}
@@ -288,53 +320,119 @@ public final class RuntimeService extends Service {
             case "codex":command="codex login";break;
             case "codex-device":command="codex login --device-auth";break;
             case "github":command="gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git";break;
-            // Trust applies ONLY to the app-created login directory, not repositories.
-            case "gemini":command="cd /opt/agentdesk/auth-work && GEMINI_CLI_TRUST_WORKSPACE=true gemini --skip-trust";break;
-            case "gemini-manual":command="cd /opt/agentdesk/auth-work && GEMINI_CLI_TRUST_WORKSPACE=true NO_BROWSER=true gemini --skip-trust";break;
+            case "gemini":command=null;break; // official ACP login, no interactive chat
+            case "gemini-manual":command="cd /opt/agentdesk/auth-work && NO_BROWSER=true gemini --skip-trust";break;
             default:return;
         }
+        final long generation;
         synchronized(AUTH) {
-            if(authActive){authMessage="Uma autorizacao ja esta em andamento.";return;}
-            authActive=true;authMode=name;provider=name.startsWith("codex")?"codex":name.startsWith("gemini")?"gemini":name;authUrl="";authMessage="Preparando autorizacao oficial";transcript=new ByteArrayOutputStream();offset=0;session++;
-            new File(workspace,"browser.url").delete();
-            new File(workspace,"browser.url.tmp").delete();
+            if(authActive){
+                if(name.equals(authMode)&&!authStopping)return;
+                pendingLogin=name;
+                requestAuthStopLocked("Encerrando autorizacao anterior para conectar a outra conta...");
+                return;
+            }
+            authActive=true;authStopping=false;manualReady=false;pendingLogin=null;authMode=name;
+            provider=name.startsWith("codex")?"codex":name.startsWith("gemini")?"gemini":name;
+            authUrl="";authMessage="Preparando autorizacao oficial";transcript=new ByteArrayOutputStream();offset=0;
+            generation=++session;authStarted=SystemClock.elapsedRealtime();
+            new File(workspace,"browser.url").delete();new File(workspace,"browser.url.tmp").delete();
             record("[auth] Inicio: "+name);
         }
-        IO.execute(()->{
-            try {
-                auth=spawn("/usr/bin/script","-qefc","stty cols 52 rows 20; "+command,"/dev/null");
-                authMessage="Aguardando autorizacao oficial. Abra o navegador quando o link estiver disponivel.";
-                try(InputStream in=auth.getInputStream()){
-                    byte[] buf=new byte[4096];int n;
-                    while((n=in.read(buf))!=-1){
-                        synchronized(AUTH){
-                            transcript.write(buf,0,n);
-                            if(transcript.size()>256000){byte[] old=transcript.toByteArray();int cut=old.length-180000;offset+=cut;transcript.reset();transcript.write(old,cut,old.length-cut);}
-                            byte[] all=transcript.toByteArray();
-                            String tail=new String(all,Math.max(0,all.length-12000),Math.min(12000,all.length),StandardCharsets.UTF_8);
-                            String plain=withoutAnsi(tail);
-                            Matcher matcher=URL.matcher(plain);
-                            while(matcher.find()){
-                                // A partial stream chunk must not become a browser link.
-                                String u=matcher.group().replaceAll("[).,]+$","");
-                                if(matcher.end()<plain.length()&&allowedAuthUrl(u,authMode))authUrl=u;
-                            }
+        IO.execute(()->runAuth(generation,name,command));
+    }
+    private void runAuth(long generation,String name,String command){
+        Process child=null;
+        String outcome="Autorizacao nao concluida.";
+        boolean confirmed=false;
+        try {
+            child=command==null?spawn("/usr/bin/python3","-u","/opt/agentdesk/auth_bridge.py"):
+                spawn("/usr/bin/script","-qefc","stty cols 52 rows 20; "+command,"/dev/null");
+            synchronized(AUTH){
+                if(closing||generation!=session||authStopping){final Process old=child;IO.execute(()->terminate(old));return;}
+                auth=child;authMessage="Aguardando autorizacao oficial. Abra o navegador quando o link estiver disponivel.";
+            }
+            final Process active=child;
+            // The process and its authorization link have a bounded lifetime.
+            // For manual Gemini login, close the chat once credentials and the
+            // selected method are present; do not treat the chat prompt alone as success.
+            IO.execute(()->{
+                long until=SystemClock.elapsedRealtime()+360000;
+                while(active.isAlive()&&!closing&&SystemClock.elapsedRealtime()<until){
+                    try{Thread.sleep(600);}catch(InterruptedException e){return;}
+                    synchronized(AUTH){
+                        if(generation!=session||authStopping)return;
+                        if("gemini-manual".equals(name)&&manualReady&&geminiCredentialsSaved()){
+                            authMessage="Credencial Google salva. Finalizando sessao de login...";
+                            try{active.getOutputStream().write("/quit\r".getBytes(StandardCharsets.UTF_8));active.getOutputStream().flush();}catch(IOException ignored){}
+                            final Process p=active;
+                            IO.execute(()->{try{if(!p.waitFor(5,TimeUnit.SECONDS))terminate(p);}catch(Exception ignored){terminate(p);}});
+                            return;
                         }
                     }
                 }
-                int code=auth.waitFor();authMessage=code==0?"Sessao encerrada. Use Verificar para conferir a conta.":"Sessao encerrada (codigo "+code+"). Confira a mensagem da CLI ou tente outro metodo.";
-                record("[auth] "+name+" encerrou com codigo "+code);
-            }catch(Exception e){authMessage="Falha ao executar autorizacao. Consulte o diagnostico.";record("[auth] Falha "+name+": "+e.getClass().getSimpleName());}
-            finally{authActive=false;auth=null;authUrl="";new File(workspace,"browser.url").delete();new File(workspace,"browser.url.tmp").delete();}
-        });
+                synchronized(AUTH){if(generation==session&&authActive&&active.isAlive())requestAuthStopLocked("Tempo limite da autorizacao. Tente novamente.");}
+            });
+            try(InputStream in=child.getInputStream()){
+                byte[] buf=new byte[4096];int n;
+                while((n=in.read(buf))!=-1){
+                    synchronized(AUTH){
+                        if(generation!=session)break;
+                        if(authStopping)continue;
+                        transcript.write(buf,0,n);
+                        if(transcript.size()>256000){byte[] old=transcript.toByteArray();int cut=old.length-180000;offset+=cut;transcript.reset();transcript.write(old,cut,old.length-cut);}
+                        byte[] all=transcript.toByteArray();
+                        String tail=new String(all,Math.max(0,all.length-12000),Math.min(12000,all.length),StandardCharsets.UTF_8);
+                        String plain=withoutAnsi(tail);
+                        if(name.startsWith("gemini")&&(plain.contains("Type your message")||plain.contains("Authentication succeeded")))manualReady=true;
+                        Matcher matcher=URL.matcher(plain);
+                        while(matcher.find()){
+                            String u=matcher.group().replaceAll("[).,]+$","");
+                            if(matcher.end()<plain.length()&&allowedAuthUrl(u,name))authUrl=u;
+                        }
+                        if("gemini".equals(name)&&plain.contains("AGENTDESK_AUTH_OK")){
+                            confirmed=true;authUrl="";authMessage="Autorizacao Google confirmada. Finalizando...";
+                        }
+                    }
+                }
+            }
+            if(!child.waitFor(10,TimeUnit.SECONDS))terminate(child);
+            int code=child.exitValue();
+            if(name.startsWith("gemini")){
+                boolean saved=geminiCredentialsSaved();
+                if(saved&&(confirmed||manualReady||code==0))outcome="Credencial Google salva. A conta sera atualizada automaticamente.";
+                else outcome="Login Google nao confirmado (codigo "+code+"). Tente novamente ou use a alternativa manual.";
+                record("[auth] "+name+" terminou: codigo "+code+", credencial="+saved+", confirmacao ACP="+confirmed);
+            }else{
+                outcome=code==0?"Autorizacao concluida. Atualizando conta...":"Autorizacao nao concluida (codigo "+code+"). Tente novamente.";
+                record("[auth] "+name+" terminou: codigo "+code);
+            }
+        }catch(Exception e){
+            outcome="Falha na autorizacao. Tente novamente.";
+            record("[auth] Falha "+name+": "+e.getClass().getSimpleName());
+        }finally{
+            if(child!=null&&child.isAlive())terminate(child);
+            String next=null;
+            synchronized(AUTH){
+                if(generation==session){
+                    if(!authStopping)authMessage=outcome;
+                    else if(pendingLogin==null)authMessage="Autorizacao encerrada.";
+                    authActive=false;authStopping=false;auth=null;authUrl="";
+                    new File(workspace,"browser.url").delete();new File(workspace,"browser.url.tmp").delete();
+                    next=pendingLogin;pendingLogin=null;
+                }
+            }
+            if(next!=null&&!closing)login(next);
+        }
     }
     void input(byte[] data) {
-        Process p=auth;if(p==null||!authActive||data.length>8192)return;
-        IO.execute(()->{try{synchronized(AUTH){p.getOutputStream().write(data);p.getOutputStream().flush();}}catch(IOException ignored){}});
+        Process p=auth;
+        if(p==null||!authActive||authStopping||"gemini".equals(authMode)||data.length>8192)return;
+        IO.execute(()->{try{synchronized(p){p.getOutputStream().write(data);p.getOutputStream().flush();}}catch(IOException ignored){}});
     }
-    void stopAuth(){Process p=auth;if(p!=null)p.destroy();}
+    void stopAuth(){synchronized(AUTH){pendingLogin=null;requestAuthStopLocked("Encerrando autorizacao...");}}
     @Override public void onDestroy(){
-        closing=true;if(auth!=null)auth.destroyForcibly();if(probe!=null)probe.destroyForcibly();if(motor!=null)motor.destroyForcibly();releaseWake();
-        phase="idle";message="Motor parado.";authActive=false;instance=null;super.onDestroy();
+        closing=true;synchronized(AUTH){pendingLogin=null;authStopping=true;session++;authUrl="";}if(auth!=null)auth.destroyForcibly();if(probe!=null)probe.destroyForcibly();if(motor!=null)motor.destroyForcibly();releaseWake();
+        phase="idle";message="Motor parado.";synchronized(AUTH){authActive=false;authStopping=false;auth=null;}instance=null;super.onDestroy();
     }
 }
