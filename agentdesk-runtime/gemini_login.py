@@ -91,8 +91,8 @@ def run_login(command=None,home=HOME,cwd=WORK,input_fd=0,timeout=320,emit=say):
     env.update(HOME=str(home),GEMINI_CLI_HOME=str(home),NO_BROWSER="true",TERM="xterm-256color")
     cwd.mkdir(parents=True,exist_ok=True)
     try:configure_google(home)
-    except (OSError,ValueError,TypeError):
-        emit("Nao foi possivel selecionar login Google na configuracao. Use a alternativa interativa.")
+    except (OSError,ValueError,TypeError) as exc:
+        emit("Nao foi possivel selecionar login Google: "+type(exc).__name__+" (errno="+str(getattr(exc,"errno",None))+").")
         return 1
     initial=stamp(home)
     master=slave=None
@@ -198,7 +198,9 @@ def probe():
     if result.returncode or not result.stdout.strip():
         say("CLI_HELP_FAILED");return 1
     # Actual PTY round trip using a synthetic prompt and non-secret test value.
-    with tempfile.TemporaryDirectory() as d:
+    WORK.mkdir(parents=True,exist_ok=True)
+    # Exercise the same Android bind mount used for real account settings.
+    with tempfile.TemporaryDirectory(dir=WORK) as d:
         root=Path(d);fake=root/"fake.py"
         fake.write_text("""import json, os, pathlib, sys
 print('https://accounts.google.com/o/oauth2/v2/auth?client_id=test&state=test&code_challenge=test&redirect_uri=https%3A%2F%2Fcodeassist.google.com%2Fauthcode',flush=True)
