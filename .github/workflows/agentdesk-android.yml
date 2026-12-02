@@ -2,7 +2,9 @@ name: AgentDesk Android APK
 on:
   push:
     branches: [agentdesk-android-build]
-    paths: ['agentdesk-source.zip']
+    paths:
+      - 'agentdesk-source/**'
+      - '.github/workflows/agentdesk-android.yml'
   workflow_dispatch:
 permissions:
   contents: read
@@ -11,8 +13,11 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
-      - name: Extract AgentDesk project
-        run: unzip -q agentdesk-source.zip
+      - name: Verify and extract source archive
+        run: |
+          cat agentdesk-source/part-* > agentdesk.tar.xz
+          echo '915782ce40a633ec93205c7a6331fa97b3be7f4128cfd4b47c0d65d792ee553c  agentdesk.tar.xz' | sha256sum -c -
+          tar -xJf agentdesk.tar.xz
       - uses: actions/setup-python@v5
         with:
           python-version: '3.12'
@@ -29,9 +34,9 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
-      - name: Build APK
+      - name: Compile APK and lint
         working-directory: AgentDesk
-        run: gradle --no-daemon :app:assembleDebug
+        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
       - name: Verify APK signature
         run: |
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose AgentDesk/app/build/outputs/apk/debug/app-debug.apk
@@ -41,6 +46,3 @@ jobs:
           name: AgentDesk-0.1.0-APK
           path: AgentDesk-0.1.0.apk
           if-no-files-found: error
-      - name: Lint
-        working-directory: AgentDesk
-        run: gradle --no-daemon :app:lintDebug
