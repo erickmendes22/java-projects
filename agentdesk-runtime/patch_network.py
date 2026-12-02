@@ -45,20 +45,24 @@ rep("$(\'auth-message\').textContent=a.message||'';", """$('auth-message').textC
   }""")
 # Only explicit refresh and completion of the user's login trigger quota lookup.
 rep('onclick="loadAccounts()">Verificar','id="verify-accounts" onclick="loadAccounts(true)">Verificar')
-rep("async function loadAccounts(){try{lastAccounts=await api('GET','/accounts');drawAccounts()}catch(err){showError(err)}}","""let accountLoading=false,accountPendingRefresh=false,verifiedAuthSession=-1,verifiedAuthDetail='';
-async function loadAccounts(refresh=false){
- if(accountLoading){accountPendingRefresh=accountPendingRefresh||refresh;return}
- accountLoading=true;let button=$('verify-accounts');if(button){button.disabled=true;button.textContent='Verificando…'}
- try{
-  lastAccounts=await api('GET','/accounts'+(refresh?'?refresh=1':''));
-  drawAccounts();
-  if(refresh&&lastAccounts.agy?.state==='connected')refreshModels(false);
- }catch(err){showError(err)}
- finally{accountLoading=false;if(button){button.disabled=false;button.textContent='Verificar'}if(accountPendingRefresh){accountPendingRefresh=false;loadAccounts(true)}}
+rep("async function loadAccounts(){try{lastAccounts=await api('GET','/accounts');drawAccounts()}catch(err){showError(err)}}","""let accountChain=Promise.resolve(),accountChecking=0,verifiedAuthSession=-1,verifiedAuthDetail='';
+function loadAccounts(refresh=false){
+ accountChecking++;let button=$('verify-accounts');if(button){button.disabled=true;button.textContent='Verificando…'}
+ let run=async()=>{
+  try{
+   lastAccounts=await api('GET','/accounts'+(refresh?'?refresh=1':''));
+   drawAccounts();
+   if(refresh&&lastAccounts.agy?.state==='connected')refreshModels(false);
+   return lastAccounts;
+  }catch(err){showError(err);return null}
+  finally{accountChecking--;if(button&&!accountChecking){button.disabled=false;button.textContent='Verificar'}}
+ };
+ accountChain=accountChain.then(run,run);
+ return accountChain;
 }""")
 rep("if(authWasActive&&!a.active&&online){$('auth-response').value='';loadAccounts()}","""if(!a.active&&a.completed&&a.mode==='agy'&&online&&verifiedAuthSession!==a.session){
    verifiedAuthSession=a.session;verifiedAuthDetail='Conferindo a sessao Google salva…';
-   (async()=>{await loadAccounts(true);let current=JSON.parse(NativeDesk.authState('0'));if(current.session===a.session){verifiedAuthDetail=lastAccounts.agy?.state==='connected'?'Conta Google conectada e verificada.':lastAccounts.agy?.detail||'Login ainda nao confirmado. Toque em Verificar.'}})();
+   (async()=>{let checked=await loadAccounts(true);let current=JSON.parse(NativeDesk.authState('0'));if(current.session===a.session){verifiedAuthDetail=checked?.agy?.state==='connected'?'Conta Google conectada e verificada.':checked?.agy?.detail||'Login ainda nao confirmado. Toque em Verificar.'}})();
   }else if(authWasActive&&!a.active&&online&&a.mode!=='agy'){$('auth-response').value='';loadAccounts()}
   if(a.mode==='agy'&&!a.active&&a.completed&&verifiedAuthSession===a.session)$('auth-message').textContent=verifiedAuthDetail;
 """)
