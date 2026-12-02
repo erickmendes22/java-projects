@@ -75,8 +75,10 @@ jobs:
           cat agentdesk-source/part-* > agentdesk.tar.xz
           echo '915782ce40a633ec93205c7a6331fa97b3be7f4128cfd4b47c0d65d792ee553c  agentdesk.tar.xz' | sha256sum -c -
           tar -xJf agentdesk.tar.xz
+          python3 -m py_compile agentdesk-runtime/patch.py agentdesk-runtime/patch_features.py
           python3 agentdesk-runtime/patch.py
-          python3 -m unittest discover -s AgentDesk/tests -v
+          python3 agentdesk-runtime/patch_features.py
+          PYTHONPATH="$PWD/AgentDesk/app/src/main/assets" python3 -m unittest discover -s AgentDesk/tests -v
       - uses: actions/download-artifact@v4
         with:
           name: runtime-${{ matrix.abi }}
@@ -159,7 +161,8 @@ jobs:
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           unzip -l "$APK" | grep "assets/runtime-${{ matrix.abi }}.zip"
           unzip -l "$APK" | grep "assets/auth_bridge.py"
-          cp "$APK" AgentDesk-0.2.2-${{ matrix.abi }}.apk
+          unzip -l "$APK" | grep "assets/task_features.py"
+          cp "$APK" AgentDesk-0.3.0-${{ matrix.abi }}.apk
       - name: Compile Android runtime smoke test
         if: matrix.abi == 'x86_64'
         working-directory: AgentDesk
@@ -181,13 +184,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -partition-size 8192
           disable-animations: true
           script: |
-            adb install -r AgentDesk-0.2.2-x86_64.apk
+            adb install -r AgentDesk-0.3.0-x86_64.apk
             adb install -r AgentDesk/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -r -e class com.agentdesk.mobile.RuntimeSmokeTest com.agentdesk.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee android-runtime-test.txt
             grep -q 'OK (2 tests)' android-runtime-test.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: AgentDesk-0.2.2-${{ matrix.abi }}-APK
-          path: AgentDesk-0.2.2-${{ matrix.abi }}.apk
+          name: AgentDesk-0.3.0-${{ matrix.abi }}-APK
+          path: AgentDesk-0.3.0-${{ matrix.abi }}.apk
           compression-level: 0
           if-no-files-found: error
