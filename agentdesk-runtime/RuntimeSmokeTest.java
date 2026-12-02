@@ -2,11 +2,38 @@ package com.agentdesk.mobile;
 import androidx.test.core.app.ActivityScenario;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import android.os.SystemClock;
+import android.webkit.WebView;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 import static org.junit.Assert.*;
 @RunWith(AndroidJUnit4.class)
 public class RuntimeSmokeTest {
+    @Test public void embeddedTerminalAndOAuthLinksAreUsable() throws Exception {
+        assertTrue(RuntimeService.allowedAuthUrl("https://auth.openai.com/oauth/authorize?client_id=example&state=test&redirect_uri=http%3A%2F%2Flocalhost%3A1455%2Fauth%2Fcallback","codex"));
+        assertFalse(RuntimeService.allowedAuthUrl("https://auth.openai.com/error","codex"));
+        assertFalse(RuntimeService.allowedAuthUrl("https://auth.openai.com/oauth/authorize?client_id=example","codex"));
+        assertTrue(RuntimeService.allowedAuthUrl("https://accounts.google.com/o/oauth2/v2/auth?client_id=example&redirect_uri=http%3A%2F%2F127.0.0.1%3A8000","gemini"));
+        assertFalse(RuntimeService.allowedAuthUrl("https://accounts.google.com.example.org/o/oauth2/v2/auth?client_id=example&redirect_uri=test","gemini"));
+        assertTrue(RuntimeService.allowedAuthUrl("https://auth.openai.com/codex/device","codex-device"));
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)) {
+            long until=SystemClock.elapsedRealtime()+30000;
+            boolean ready=false;
+            while(SystemClock.elapsedRealtime()<until) {
+                CountDownLatch latch=new CountDownLatch(1);
+                AtomicReference<String> value=new AtomicReference<>("");
+                scenario.onActivity(a->{
+                    WebView web=(WebView)((android.view.ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);
+                    web.evaluateJavascript("(function(){try{if(typeof window.Terminal!=='function'||typeof authPoll!=='function')return false;var el=document.createElement('div');el.style.width='300px';el.style.height='200px';document.body.appendChild(el);var t=new window.Terminal({cols:30,rows:5});t.open(el);var ok=!!el.querySelector('.xterm');t.dispose();el.remove();return ok}catch(e){return false}})()",result->{value.set(result);latch.countDown();});
+                });
+                if(latch.await(5,TimeUnit.SECONDS)&&"true".equals(value.get())){ready=true;break;}
+                SystemClock.sleep(500);
+            }
+            assertTrue("WebView blocked or failed to render xterm",ready);
+        }
+    }
     @Test public void installedRuntimeStartsAndChecksAllClis() {
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(MainActivity::startRuntime);
