@@ -58,10 +58,33 @@ jobs:
           compression-level: 0
           if-no-files-found: error
           retention-days: 3
+  antigravity:
+    name: Prepare Antigravity CLI (${{ matrix.abi }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - abi: arm64
+            runner: ubuntu-24.04-arm
+          - abi: x86_64
+            runner: ubuntu-24.04
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+      - name: Download and validate official CLI
+        run: bash agentdesk-runtime/bundle_agy.sh ${{ matrix.abi ${{ agy-package
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agy-${{ matrix.abi }}
+          path: agy-package/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 7
   apk:
     name: Build and verify APK (${{ matrix.abi }})
-    needs: runtime
-    if: ${{ !cancelled() && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
+    needs: [runtime, antigravity]
+    if: ${{ !cancelled() && needs.antigravity.result == 'success' && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -75,10 +98,11 @@ jobs:
           cat agentdesk-source/part-* > agentdesk.tar.xz
           echo '915782ce40a633ec93205c7a6331fa97b3be7f4128cfd4b47c0d65d792ee553c  agentdesk.tar.xz' | sha256sum -c -
           tar -xJf agentdesk.tar.xz
-          python3 -m py_compile agentdesk-runtime/patch.py agentdesk-runtime/patch_features.py agentdesk-runtime/patch_login.py
+          python3 -m py_compile agentdesk-runtime/patch.py agentdesk-runtime/patch_features.py agentdesk-runtime/patch_login.py agentdesk-runtime/patch_network.py
           python3 agentdesk-runtime/patch.py
           python3 agentdesk-runtime/patch_features.py
           python3 agentdesk-runtime/patch_login.py
+          python3 agentdesk-runtime/patch_network.py
           PYTHONPATH="$PWD/AgentDesk/app/src/main/assets" python3 -m unittest discover -s AgentDesk/tests -v
       - uses: actions/download-artifact@v4
         with:
@@ -86,6 +110,13 @@ jobs:
           path: AgentDesk/app/src/main/assets
           github-token: ${{ github.token }}
           run-id: ${{ inputs.rebuild_runtime && github.run_id || inputs.runtime_run_id || '46968671891' }}
+      - uses: actions/download-artifact@v4
+        with:
+          name: agy-${{ matrix.abi }}
+          path: AgentDesk/app/src/main/assets
+      - name: Verify bundled Antigravity archive
+        working-directory: AgentDesk/app/src/main/assets
+        run: sha256sum -c agy-${{ matrix.abi }}.sha256
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
@@ -164,7 +195,9 @@ jobs:
           unzip -l "$APK" | grep "assets/auth_bridge.py"
           unzip -l "$APK" | grep "assets/task_features.py"
           unzip -l "$APK" | grep "assets/gemini_login.py"
-          cp "$APK" AgentDesk-0.3.1-${{ matrix.abi }}.apk
+          unzip -l "$APK" | grep "assets/agy-${{ matrix.abi }}.bin"
+          unzip -l "$APK" | grep "assets/agy-${{ matrix.abi }}.sha256"
+          cp "$APK" AgentDesk-0.3.2-${{ matrix.abi }}.apk
       - name: Compile Android runtime smoke test
         if: matrix.abi == 'x86_64'
         working-directory: AgentDesk
@@ -186,13 +219,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -partition-size 8192
           disable-animations: true
           script: |
-            adb install -r AgentDesk-0.3.1-x86_64.apk
+            adb install -r AgentDesk-0.3.2-x86_64.apk
             adb install -r AgentDesk/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -r -e class com.agentdesk.mobile.RuntimeSmokeTest com.agentdesk.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee android-runtime-test.txt
             grep -q 'OK (2 tests)' android-runtime-test.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: AgentDesk-0.3.1-${{ matrix.abi }}-APK
-          path: AgentDesk-0.3.1-${{ matrix.abi }}.apk
+          name: AgentDesk-0.3.2-${{ matrix.abi }}-APK
+          path: AgentDesk-0.3.2-${{ matrix.abi }}.apk
           compression-level: 0
           if-no-files-found: error
