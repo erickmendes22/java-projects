@@ -4,6 +4,7 @@ import android.app.*;
 import android.content.*;
 import android.net.*;
 import android.os.*;
+import java.lang.Process;
 import android.system.Os;
 import org.json.*;
 import java.io.*;
@@ -119,9 +120,10 @@ public final class RuntimeService extends Service {
         delete(stageDir); mkdir(stageDir);
         stage("preparing","Extraindo Linux, Git e agentes do APK...");
         String abi;
-        if(Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a"))abi="arm64";
-        else if(Arrays.asList(Build.SUPPORTED_ABIS).contains("x86_64"))abi="x86_64";
-        else throw new IOException("Este APK requer Android de 64 bits.");
+        Set<String> assets=new HashSet<>(Arrays.asList(getAssets().list("")));
+        if(Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a")&&assets.contains("runtime-arm64.zip"))abi="arm64";
+        else if(Arrays.asList(Build.SUPPORTED_ABIS).contains("x86_64")&&assets.contains("runtime-x86_64.zip"))abi="x86_64";
+        else throw new IOException("O APK nao contem um runtime compativel com "+Arrays.toString(Build.SUPPORTED_ABIS));
         String manifest=null;
         int count=0;
         try(ZipInputStream zip=new ZipInputStream(new BufferedInputStream(getAssets().open("runtime-"+abi+".zip"),65536))) {
@@ -200,6 +202,7 @@ public final class RuntimeService extends Service {
         env.put("PROOT_LOADER",new File(root,"host/loader").getPath());
         if(new File(root,"host/loader32").isFile())env.put("PROOT_LOADER_32",new File(root,"host/loader32").getPath());
         env.put("PROOT_TMP_DIR",new File(workspace,"tmp").getPath());
+        env.put("PROOT_NO_SECCOMP","1");
         env.put("PROOT_L2S_DIR",new File(workspace,"l2s").getPath());
         env.put("TMPDIR",new File(workspace,"tmp").getPath());
         return pb.start();
