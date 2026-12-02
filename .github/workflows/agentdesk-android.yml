@@ -16,10 +16,14 @@ on:
         description: 'Run with existing ARM64 and x86_64 runtime artifacts'
         type: string
         default: '46968671891'
+      rebuild_agy:
+        description: 'Download a new official Antigravity CLI package'
+        type: boolean
+        default: false
       agy_run_id:
-        description: 'Optional previous run with validated Antigravity packages'
+        description: 'Run with previously validated Antigravity packages'
         type: string
-        default: ''
+        default: '46985207557'
 permissions:
   contents: read
   actions: read
@@ -63,7 +67,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   antigravity:
-    if: ${{ github.event_name != 'workflow_dispatch' || inputs.agy_run_id == '' }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_agy }}
     name: Prepare Antigravity CLI (${{ matrix.abi }})
     strategy:
       fail-fast: false
@@ -120,7 +124,7 @@ jobs:
           name: agy-${{ matrix.abi }}
           path: AgentDesk/app/src/main/assets
           github-token: ${{ github.token }}
-          run-id: ${{ inputs.agy_run_id || github.run_id }}
+          run-id: ${{ inputs.rebuild_agy && github.run_id || inputs.agy_run_id || '46985207557' }}
       - name: Verify bundled Antigravity archive
         working-directory: AgentDesk/app/src/main/assets
         run: sha256sum -c agy-${{ matrix.abi }}.sha256
@@ -183,6 +187,20 @@ jobs:
         with:
           gradle-version: '8.9'
           cache-read-only: false
+      - name: Restore optional stable development signing key
+        shell: bash
+        env:
+          AGENTDESK_DEBUG_KEYSTORE_B64: ${{ secrets.AGENTDESK_DEBUG_KEYSTORE_B64 }}
+        run: |
+          set -euo pipefail
+          if [[ -n "$AGENTDESK_DEBUG_KEYSTORE_B64" ]]; then
+            umask 077
+            mkdir -p "$HOME/.android"
+            printf '%s' "$AGENTDESK_DEBUG_KEYSTORE_B64" | base64 --decode > "$HOME/.android/debug.keystore"
+            keytool -list -keystore "$HOME/.android/debug.keystore" -storepass android -alias androiddebugkey > /dev/null
+          else
+            echo "::warning::No persistent signing key configured. Debug APK updates may require uninstalling earlier builds."
+          fi
       - name: Compile APK and lint
         working-directory: AgentDesk
         shell: bash
@@ -197,14 +215,15 @@ jobs:
       - name: Verify signature and packaged runtime
         run: |
           APK=AgentDesk/app/build/outputs/apk/debug/app-debug.apk
-          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
+          "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose --print-certs "$APK"
           unzip -l "$APK" | grep "assets/runtime-${{ matrix.abi }}.zip"
           unzip -l "$APK" | grep "assets/auth_bridge.py"
           unzip -l "$APK" | grep "assets/task_features.py"
           unzip -l "$APK" | grep "assets/gemini_login.py"
+          unzip -l "$APK" | grep "assets/account_status.py"
           unzip -l "$APK" | grep "assets/agy-${{ matrix.abi }}.bin"
           unzip -l "$APK" | grep "assets/agy-${{ matrix.abi }}.sha256"
-          cp "$APK" AgentDesk-0.3.2-${{ matrix.abi }}.apk
+          cp "$APK" AgentDesk-0.3.3-${{ matrix.abi }}.apk
       - name: Compile Android runtime smoke test
         if: matrix.abi == 'x86_64'
         working-directory: AgentDesk
@@ -226,13 +245,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -partition-size 8192
           disable-animations: true
           script: |
-            adb install -r AgentDesk-0.3.2-x86_64.apk
+            adb install -r AgentDesk-0.3.3-x86_64.apk
             adb install -r AgentDesk/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -r -e class com.agentdesk.mobile.RuntimeSmokeTest com.agentdesk.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee android-runtime-test.txt
             grep -q 'OK (2 tests)' android-runtime-test.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: AgentDesk-0.3.2-${{ matrix.abi }}-APK
-          path: AgentDesk-0.3.2-${{ matrix.abi }}.apk
+          name: AgentDesk-0.3.3-${{ matrix.abi }}-APK
+          path: AgentDesk-0.3.3-${{ matrix.abi }}.apk
           compression-level: 0
           if-no-files-found: error
