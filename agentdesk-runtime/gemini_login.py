@@ -4,7 +4,11 @@ import json
 import os
 import re
 import select
-import shlex
+import errno
+import fcntl
+import pty
+import struct
+import termios
 import signal
 import subprocess
 import sys
@@ -67,17 +71,14 @@ def stamp(home):
     except OSError:return None
 
 def stop_process(p):
-    try:
-        if p.poll() is None:
-            p.terminate()
-            try:p.wait(timeout=3)
-            except subprocess.TimeoutExpired:
-                p.kill();p.wait(timeout=5)
-    finally:
-        for f in (p.stdin,p.stdout):
-            if f:
-                try:f.close()
-                except OSError:pass
+    if p.poll() is None:
+        try:os.killpg(p.pid,signal.SIGTERM)
+        except OSError:pass
+        try:p.wait(timeout=3)
+        except subprocess.TimeoutExpired:
+            try:os.killpg(p.pid,signal.SIGKILL)
+            except OSError:pass
+            p.wait(timeout=5)
 
 def run_login(command=None,home=HOME,cwd=WORK,input_fd=0,timeout=320,emit=say):
     """Read the real CLI's prompt; send one code only to that process.
@@ -94,13 +95,21 @@ def run_login(command=None,home=HOME,cwd=WORK,input_fd=0,timeout=320,emit=say):
         emit("Nao foi possivel selecionar login Google na configuracao. Use a alternativa interativa.")
         return 1
     initial=stamp(home)
+    master=slave=None
     try:
-        cmd="stty cols 120 rows 30; exec "+shlex.join(command or ["gemini","--skip-trust"])
-        p=subprocess.Popen(["script","-qefc",cmd,"/dev/null"],cwd=cwd,env=env,
-                           stdin=subprocess.PIPE,stdout=subprocess.PIPE,stderr=subprocess.STDOUT,bufsize=0)
+        master,slave=pty.openpty()
+        fcntl.ioctl(slave,termios.TIOCSWINSZ,struct.pack("HHHH",30,120,0,0))
+        attrs=termios.tcgetattr(slave)
+        attrs[3]&=~termios.ECHO
+        termios.tcsetattr(slave,termios.TCSANOW,attrs)
+        p=subprocess.Popen(command or ["gemini","--skip-trust"],cwd=cwd,env=env,
+                           stdin=slave,stdout=slave,stderr=slave,start_new_session=True)
     except OSError:
+        if master is not None:os.close(master)
         emit("Nao foi possivel iniciar o terminal privado do Gemini.")
         return 1
+    finally:
+        if slave is not None:os.close(slave)
     deadline=time.monotonic()+timeout
     raw=""
     pending_url=""
@@ -115,11 +124,14 @@ def run_login(command=None,home=HOME,cwd=WORK,input_fd=0,timeout=320,emit=say):
             if submitted and stamp(home)!=initial and credential_present(home) and auth_method_saved(home):
                 emit("AGENTDESK_AUTH_OK")
                 return 0
-            fds=[p.stdout.fileno()]
+            fds=[master]
             if ready:fds.append(input_fd)
             available,_,_=select.select(fds,[],[],.25)
-            if p.stdout.fileno() in available:
-                data=os.read(p.stdout.fileno(),65536)
+            if master in available:
+                try:data=os.read(master,65536)
+                except OSError as exc:
+                    if exc.errno==errno.EIO:break
+                    raise
                 if not data:break
                 raw=(raw+data.decode("utf-8","replace"))[-64000:]
                 plain=clean(raw)
@@ -155,8 +167,9 @@ def run_login(command=None,home=HOME,cwd=WORK,input_fd=0,timeout=320,emit=say):
                     emit("AGENTDESK_CODE_REQUIRED")
                     continue
                 # The PTY may echo input: only curated events are exposed.
-                p.stdin.write(code.encode("ascii")+b"\r")
-                p.stdin.flush()
+                payload=code.encode("ascii")+b"\r"
+                sent=0
+                while sent<len(payload):sent+=os.write(master,payload[sent:])
                 code="";line=b""
                 submitted=True;ready=False;raw=""
                 emit("AGENTDESK_CODE_SENT")
@@ -175,7 +188,8 @@ def run_login(command=None,home=HOME,cwd=WORK,input_fd=0,timeout=320,emit=say):
         return 1
     finally:
         code_buffer.clear()
-        stop_process(p)
+        try:stop_process(p)
+        finally:os.close(master)
 
 def probe():
     """Verify the real installed CLI and the private PTY, without account data."""
@@ -201,7 +215,11 @@ print('Authentication succeeded',flush=True)
             events=[]
             rc=run_login([sys.executable,str(fake)],root/"home",root/"work",rd,15,events.append)
             if rc or "AGENTDESK_CODE_REQUIRED" not in events or "AGENTDESK_CODE_SENT" not in events or "AGENTDESK_AUTH_OK" not in events or any("fixture-code" in e or "synthetic-fixture" in e for e in events):
-                say("PTY_CODE_ROUNDTRIP_FAILED");return 1
+                # The fixture emits only curated messages, never raw PTY output.
+                say("PTY_CODE_ROUNDTRIP_FAILED rc="+str(rc)+" required="+str("AGENTDESK_CODE_REQUIRED" in events)+" sent="+str("AGENTDESK_CODE_SENT" in events)+" saved="+str("AGENTDESK_AUTH_OK" in events))
+                for event in events:
+                    if not event.startswith("https://") and "fixture-code" not in event and "synthetic-fixture" not in event:say(event)
+                return 1
             say("GEMINI_MANUAL_PTY_OK");return 0
         finally:
             os.close(rd)
