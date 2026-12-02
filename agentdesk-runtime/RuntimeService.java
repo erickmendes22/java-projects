@@ -18,7 +18,7 @@ import java.util.zip.*;
 
 public final class RuntimeService extends Service {
     static final int PORT = 18765;
-    static final String VERSION = "0.3.1";
+    static final String VERSION = "0.3.2";
     private static final int NOTIFICATION = 202;
     private static final Object LOCK = new Object();
     private static final ExecutorService IO = Executors.newCachedThreadPool();
@@ -32,6 +32,9 @@ public final class RuntimeService extends Service {
     private File base, workspace, root;
     private String token;
     private PowerManager.WakeLock wake;
+    private ConnectivityManager.NetworkCallback networkCallback;
+    private final Object networkLock=new Object();
+    private final Object agyLock=new Object();
     private static final Object AUTH = new Object();
     private static ByteArrayOutputStream transcript = new ByteArrayOutputStream();
     private static long offset = 0, session = 0;
@@ -182,16 +185,134 @@ public final class RuntimeService extends Service {
         write(new File(workspace,"token"),token+"\n");Os.chmod(new File(workspace,"token").getPath(),0600);
         write(new File(workspace,"browser"),"#!/bin/sh\numask 077\nfor arg do\n case \"$arg\" in https://*) printf '%s\\n' \"$arg\" > /opt/agentdesk/browser.url.tmp && mv /opt/agentdesk/browser.url.tmp /opt/agentdesk/browser.url; exit 0;; esac\ndone\nexit 1\n");
         Os.chmod(new File(workspace,"browser").getPath(),0700);
-        StringBuilder dns=new StringBuilder();
+        write(new File(root,"rootfs/etc/hostname"),"agentdesk\n");
+        refreshGuestDns();
+    }
+    private String runtimeAbi() throws IOException {
+        Set<String> assets=new HashSet<>(Arrays.asList(getAssets().list("")));
+        if(Arrays.asList(Build.SUPPORTED_ABIS).contains("arm64-v8a")&&assets.contains("runtime-arm64.zip"))return "arm64";
+        if(Arrays.asList(Build.SUPPORTED_ABIS).contains("x86_64")&&assets.contains("runtime-x86_64.zip"))return "x86_64";
+        throw new IOException("ABI do pacote nao suportada.");
+    }
+    private static String sha256(File file)throws Exception{
+        java.security.MessageDigest hash=java.security.MessageDigest.getInstance("SHA-256");
+        try(InputStream in=new BufferedInputStream(new FileInputStream(file))){
+            byte[] buf=new byte[65536];int n;
+            while((n=in.read(buf))!=-1)hash.update(buf,0,n);
+        }
+        StringBuilder text=new StringBuilder();
+        for(byte v:hash.digest())text.append(String.format(Locale.ROOT,"%02x",v&255));
+        return text.toString();
+    }
+    private void installBundledAgy()throws Exception{
+        synchronized(agyLock){
+            String abi=runtimeAbi();
+            String expected;
+            try(BufferedReader in=new BufferedReader(new InputStreamReader(getAssets().open("agy-"+abi+".sha256"),StandardCharsets.US_ASCII))){
+                String line=in.readLine();expected=line==null?"":line.split("\\s+")[0];
+            }
+            if(!expected.matches("[a-f0-9]{64}"))throw new IOException("Manifesto Antigravity invalido.");
+            File bin=new File(root,"rootfs/usr/local/bin");
+            mkdir(bin);
+            File destination=new File(bin,"agy");
+            File marker=new File(root,"agy-"+abi+".installed");
+            // Do not touch user home, credentials, Git configuration or the existing runtime.
+            if(destination.isFile()&&!Files.isSymbolicLink(destination.toPath())&&marker.isFile()&&
+                expected.equals(new String(Files.readAllBytes(marker.toPath()),StandardCharsets.US_ASCII).trim())&&expected.equals(sha256(destination)))return;
+            if(base.getUsableSpace()<256L*1024*1024)throw new IOException("Libere espaco para extrair a Antigravity.");
+            File staged=File.createTempFile(".agy-stage-",".bin",bin);
+            try {
+                try(InputStream in=getAssets().open("agy-"+abi+".bin");OutputStream out=new BufferedOutputStream(new FileOutputStream(staged))){
+                    byte[] buf=new byte[65536];int n;long count=0;
+                    while((n=in.read(buf))!=-1){
+                        if(closing)throw new IOException("Instalacao interrompida.");
+                        count+=n;if(count>512L*1024*1024)throw new IOException("Binario Antigravity excede limite.");
+                        out.write(buf,0,n);
+                    }
+                }
+                if(!expected.equals(sha256(staged)))throw new IOException("Checksum Antigravity nao confere.");
+                Os.chmod(staged.getPath(),0700);
+                Process check=spawn("/usr/local/bin/"+staged.getName(),"--version");
+                try{
+                    Future<?> output=IO.submit(()->drain(check,"[Antigravity]"));
+                    if(!check.waitFor(40,TimeUnit.SECONDS)){terminate(check);throw new IOException("Tempo limite ao iniciar Antigravity.");}
+                    output.get(5,TimeUnit.SECONDS);
+                    if(check.exitValue()!=0)throw new IOException("Binario Antigravity nao executou: codigo "+check.exitValue());
+                }finally{if(check.isAlive())terminate(check);}
+                Files.move(staged.toPath(),destination.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                write(marker,expected+"\n");
+                record("[Antigravity] Binario oficial instalado do APK, SHA-256 validado.");
+            }finally{staged.delete();}
+        }
+    }
+    private void refreshGuestDns(){
+        synchronized(networkLock){
+            if(closing)return;
+            try {
+                ConnectivityManager cm=getSystemService(ConnectivityManager.class);
+                Network net=cm.getActiveNetwork();
+                LinkProperties lp=net==null?null:cm.getLinkProperties(net);
+                if(lp==null){record("[rede] Sem rede Android ativa; DNS Linux nao alterado.");return;}
+                LinkedHashSet<String> servers=new LinkedHashSet<>();
+                for(InetAddress ip:lp.getDnsServers()){
+                    if(ip.isLinkLocalAddress()||ip.isLoopbackAddress()||ip.isAnyLocalAddress())continue;
+                    servers.add(ip.getHostAddress().split("%")[0]);
+                }
+                if(!servers.isEmpty()){
+                    StringBuilder dns=new StringBuilder("options timeout:2 attempts:2\n");
+                    int i=0;for(String address:servers){if(i++>=3)break;dns.append("nameserver ").append(address).append('\n');}
+                    File target=new File(root,"rootfs/etc/resolv.conf"),tmp=new File(root,"rootfs/etc/resolv.agentdesk.tmp");
+                    write(tmp,dns.toString());
+                    Files.move(tmp.toPath(),target.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                    record("[rede] DNS atualizado da rede Android ("+Math.min(servers.size(),3)+" servidores).");
+                }else record("[rede] Android nao informou servidores DNS utilizaveis.");
+                // Use the Android system resolver for provider hostnames; do not
+                // hardcode IP addresses, public DNS servers or disable TLS.
+                StringBuilder hosts=new StringBuilder("127.0.0.1 localhost\n::1 localhost\n");
+                String[] names={"antigravity.google","accounts.google.com","oauth2.googleapis.com","codeassist.google.com","businessaicode.googleapis.com","aiplatform.googleapis.com","cloudcode-pa.googleapis.com","www.googleapis.com","github.com","api.github.com","auth.openai.com","chatgpt.com"};
+                Map<String,Future<InetAddress[]>> queries=new LinkedHashMap<>();
+                for(String name:names)queries.put(name,IO.submit(()->net.getAllByName(name)));
+                long deadline=SystemClock.elapsedRealtime()+3500;
+                int resolved=0;
+                for(Map.Entry<String,Future<InetAddress[]>> item:queries.entrySet()){
+                    try{
+                        InetAddress[] addresses=item.getValue().get(Math.max(1,deadline-SystemClock.elapsedRealtime()),TimeUnit.MILLISECONDS);
+                        int count=0;
+                        for(InetAddress ip:addresses){
+                            if(ip.isLoopbackAddress()||ip.isAnyLocalAddress()||ip.isLinkLocalAddress())continue;
+                            if(count++>=4)break;
+                            hosts.append(ip.getHostAddress().split("%")[0]).append(' ').append(item.getKey()).append('\n');
+                        }
+                        if(count>0)resolved++;
+                    }catch(Exception ignored){item.getValue().cancel(true);}
+                }
+                if(closing||!net.equals(cm.getActiveNetwork()))return;
+                File target=new File(root,"rootfs/etc/hosts"),tmp=new File(root,"rootfs/etc/hosts.agentdesk.tmp");
+                write(tmp,hosts.toString());
+                Files.move(tmp.toPath(),target.toPath(),java.nio.file.StandardCopyOption.ATOMIC_MOVE,java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+                record("[rede] Resolucao nativa dos provedores: "+resolved+"/"+names.length+" enderecos; sem IP fixo.");
+            }catch(Exception e){record("[rede] Falha ao atualizar DNS: "+e.getClass().getSimpleName());}
+        }
+    }
+    private void watchNetwork(){
+        if(networkCallback!=null)return;
         try {
             ConnectivityManager cm=getSystemService(ConnectivityManager.class);
-            LinkProperties lp=cm.getLinkProperties(cm.getActiveNetwork());
-            if(lp!=null)for(InetAddress ip:lp.getDnsServers())dns.append("nameserver ").append(ip.getHostAddress().split("%")[0]).append('\n');
-        }catch(Exception ignored){}
-        if(dns.length()==0)dns.append("nameserver 1.1.1.1\nnameserver 8.8.8.8\n");
-        write(new File(root,"rootfs/etc/resolv.conf"),dns.toString());
-        write(new File(root,"rootfs/etc/hosts"),"127.0.0.1 localhost\n::1 localhost\n");
-        write(new File(root,"rootfs/etc/hostname"),"agentdesk\n");
+            networkCallback=new ConnectivityManager.NetworkCallback(){
+                @Override public void onLinkPropertiesChanged(Network n,LinkProperties properties){IO.execute(()->refreshGuestDns());}
+                @Override public void onLost(Network n){IO.execute(()->refreshGuestDns());}
+            };
+            cm.registerDefaultNetworkCallback(networkCallback);
+        }catch(Exception e){networkCallback=null;record("[rede] Monitor de rede indisponivel.");}
+    }
+    boolean probeAgy() throws Exception{
+        Process check=spawn("/bin/sh","-c","set -e; command -v agy; agy --version; agy acp --help > /tmp/agy-help.txt; grep -q -- --login /tmp/agy-help.txt; rm -f /tmp/agy-help.txt");
+        try{
+            Future<?> output=IO.submit(()->drain(check,"[Antigravity probe]"));
+            if(!check.waitFor(60,TimeUnit.SECONDS)){terminate(check);return false;}
+            output.get(5,TimeUnit.SECONDS);
+            return check.exitValue()==0;
+        }finally{if(check.isAlive())terminate(check);}
     }
     private Process spawn(String... args) throws IOException {
         ArrayList<String> cmd=new ArrayList<>(Arrays.asList(new File(root,"host/proot").getPath(),
@@ -199,7 +320,7 @@ public final class RuntimeService extends Service {
           "-b","/dev","-b","/proc","-b","/sys","-b",workspace.getPath()+":/opt/agentdesk",
           "-b",new File(workspace,"home").getPath()+":/root",
           "/usr/bin/env","-i","HOME=/root","GEMINI_CLI_HOME=/root","USER=root","LOGNAME=root","LANG=C.UTF-8","TERM=xterm-256color",
-          "PATH=/root/.local/bin:/usr/local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin","BROWSER=/opt/agentdesk/browser","GH_BROWSER=/opt/agentdesk/browser",
+          "PATH=/usr/local/bin:/root/.local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin","BROWSER=/opt/agentdesk/browser","GH_BROWSER=/opt/agentdesk/browser",
           "TMPDIR=/tmp","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"));
         cmd.addAll(Arrays.asList(args));
         ProcessBuilder pb=new ProcessBuilder(cmd).directory(root).redirectErrorStream(true);
@@ -243,6 +364,10 @@ public final class RuntimeService extends Service {
             PowerManager pm=getSystemService(PowerManager.class);
             wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AgentDesk:Engine");wake.acquire();
             install();if(closing)return;setupWorkspace();
+            watchNetwork();
+            stage("starting","Verificando Antigravity integrada ao APK...");
+            try{installBundledAgy();}catch(Exception e){record("[Antigravity] Instalacao local falhou: "+e.getMessage());}
+            if(closing)return;
             stage("starting","Verificando Python, Git, Node, Codex, Gemini e GitHub CLI...");
             probe=spawn("/bin/sh","-c","set -e; python3 -c 'import subprocess; subprocess.check_call([\"/bin/true\"]); print(\"Python e subprocessos OK\")'; git --version; node --version; codex --version; gemini --version; gh --version; script --version");
             final Process check=probe;Future<?> output=IO.submit(()->drain(check,"[preflight]"));
@@ -327,10 +452,8 @@ public final class RuntimeService extends Service {
         if(!"online".equals(phase)){authMessage="Inicie o motor primeiro.";return;}
         final String command;
         switch(name){
-            case "agy-install":
-                command="set -e; umask 077; cd /opt/agentdesk/auth-work; trap 'rm -f install-agy.sh' EXIT; curl --fail --silent --show-error --location --proto '=https' --proto-redir '=https' --max-time 90 https://antigravity.google/cli/install.sh -o install-agy.sh; /bin/bash install-agy.sh --skip-path --skip-aliases; test -x /root/.local/bin/agy; /root/.local/bin/agy --version";
-                break;
-            case "agy":command="cd /opt/agentdesk/auth-work && /root/.local/bin/agy acp --login";break;
+            case "agy-install":command=null;break; // local repair from signed APK
+            case "agy":command="cd /opt/agentdesk/auth-work && /usr/local/bin/agy acp --login";break;
             case "codex":command="codex login";break;
             case "codex-device":command="codex login --device-auth";break;
             case "github":command="gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git";break;
@@ -360,6 +483,14 @@ public final class RuntimeService extends Service {
         String outcome="Autorizacao nao concluida.";
         boolean confirmed=false;
         try {
+            if("agy-install".equals(name)){
+                synchronized(AUTH){if(generation!=session||authStopping)return;authMessage="Verificando e extraindo Antigravity do APK...";}
+                installBundledAgy();
+                if(!probeAgy())throw new IOException("Falha ao executar Antigravity instalada.");
+                outcome="Antigravity instalada. Toque em Entrar para conectar sua conta Google.";
+                return;
+            }
+            refreshGuestDns();
             child=command==null?spawn("/usr/bin/python3","-u","/opt/agentdesk/gemini_login.py"):
                 spawn("/usr/bin/script","-qefc","stty cols 52 rows 20; "+command,"/dev/null");
             synchronized(AUTH){
@@ -448,8 +579,8 @@ public final class RuntimeService extends Service {
                 record("[auth] "+name+" terminou: codigo "+code);
             }
         }catch(Exception e){
-            outcome="Falha na autorizacao. Tente novamente.";
-            record("[auth] Falha "+name+": "+e.getClass().getSimpleName());
+            outcome="agy-install".equals(name)?"Instalacao local falhou. Consulte o diagnostico do motor.":"Falha na autorizacao. Tente novamente.";
+            record("[auth] Falha "+name+": "+e.getClass().getSimpleName()+("agy-install".equals(name)?" — "+e.getMessage():""));
         }finally{
             if(child!=null&&child.isAlive())terminate(child);
             String next=null;
@@ -487,7 +618,7 @@ public final class RuntimeService extends Service {
     }
     void stopAuth(){synchronized(AUTH){pendingLogin=null;requestAuthStopLocked("Encerrando autorizacao...");}}
     @Override public void onDestroy(){
-        closing=true;synchronized(AUTH){pendingLogin=null;authStopping=true;session++;authUrl="";}if(auth!=null)auth.destroyForcibly();if(probe!=null)probe.destroyForcibly();if(motor!=null)motor.destroyForcibly();releaseWake();
+        closing=true;if(networkCallback!=null){try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}networkCallback=null;}synchronized(AUTH){pendingLogin=null;authStopping=true;session++;authUrl="";}if(auth!=null)auth.destroyForcibly();if(probe!=null)probe.destroyForcibly();if(motor!=null)motor.destroyForcibly();releaseWake();
         phase="idle";message="Motor parado.";synchronized(AUTH){authActive=false;authStopping=false;geminiCodeRequired=false;auth=null;}instance=null;super.onDestroy();
     }
 }
