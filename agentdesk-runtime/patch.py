@@ -65,8 +65,14 @@ s=s.replace(marker, '''if out["gemini"]["state"] == "installed":
 # coordinator. Trust only the invocation's current directory, never globally.
 s=s.replace('args = ["gemini", "--output-format", "stream-json"', 'args = ["gemini", "--skip-trust", "--output-format", "stream-json"')
 s=s.replace('def mcp_list():', '''def test_gemini():
-    state = accounts()["gemini"]
-    if state["state"] != "saved": return {"ok": False, "detail": "Conecte primeiro sua conta Google."}
+    home = Path(os.environ.get("GEMINI_CLI_HOME") or Path.home())
+    try:
+        cfg = json.loads((home / ".gemini/settings.json").read_text())
+        creds = json.loads((home / ".gemini/oauth_creds.json").read_text())
+        if cfg["security"]["auth"]["selectedType"] != "oauth-personal" or not any(isinstance(creds.get(k), str) and creds[k].strip() for k in ("refresh_token", "access_token")):
+            return {"ok": False, "detail": "Conecte primeiro sua conta Google."}
+    except (OSError, ValueError, AttributeError, KeyError, TypeError):
+        return {"ok": False, "detail": "Conecte primeiro sua conta Google."}
     env = base_env()
     for key in ("GEMINI_API_KEY", "GOOGLE_API_KEY", "GOOGLE_APPLICATION_CREDENTIALS", "GOOGLE_CLOUD_ACCESS_TOKEN"):
         env.pop(key, None)
