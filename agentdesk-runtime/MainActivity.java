@@ -81,6 +81,12 @@ public class MainActivity extends Activity {
         }
         @JavascriptInterface public String state(){return RuntimeService.state(MainActivity.this).toString();}
         @JavascriptInterface public String authState(String offset){try{return RuntimeService.authState(Long.parseLong(offset)).toString();}catch(Exception e){return "{}";}}
+        @JavascriptInterface public boolean submitGeminiCode(String generation,String value){
+            try{
+                RuntimeService service=RuntimeService.instance;
+                return service!=null&&generation.length()<=20&&value.length()<=4096&&service.submitGeminiCode(Long.parseLong(generation),value.trim());
+            }catch(Exception ignored){return false;}
+        }
         @JavascriptInterface public void authInput(String data){
             try{RuntimeService s=RuntimeService.instance;if(s!=null&&data.length()<=12000)s.input(android.util.Base64.decode(data,android.util.Base64.DEFAULT));}catch(Exception ignored){}
         }
