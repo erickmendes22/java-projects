@@ -92,6 +92,34 @@ jobs:
           cp /tmp/agentdesk-ui/node_modules/@xterm/xterm/lib/xterm.js AgentDesk/app/src/main/assets/
           cp /tmp/agentdesk-ui/node_modules/@xterm/xterm/css/xterm.css AgentDesk/app/src/main/assets/
           cp /tmp/agentdesk-ui/node_modules/@xterm/xterm/LICENSE AgentDesk/app/src/main/assets/xterm-LICENSE.txt
+          # The UI's restrictive CSP intentionally allows only inline scripts.
+          # Bundle the trusted, version-pinned local terminal library into the HTML.
+          python3 - <<'PY'
+          from pathlib import Path
+          import re
+          base = Path("AgentDesk/app/src/main/assets")
+          p = base / "index.html"
+          html = p.read_text()
+          js = (base / "xterm.js").read_text()
+          css = (base / "xterm.css").read_text()
+          assert "<!--AGENTDESK_XTERM_JS-->" in html
+          assert "<!--AGENTDESK_XTERM_CSS-->" in html
+          assert not re.search(r"</script", js, re.I), "Unexpected script delimiter in vendored library"
+          assert not re.search(r"</style", css, re.I), "Unexpected style delimiter in vendored library"
+          js = re.sub(r"(?m)^//# sourceMappingURL=.*$", "", js)
+          html = html.replace("<!--AGENTDESK_XTERM_JS-->", "<script>\n"+js+"\n</script>")
+          html = html.replace("<!--AGENTDESK_XTERM_CSS-->", "<style>\n"+css+"\n</style>")
+          p.write_text(html)
+          # Check the final inline application JavaScript, including the auth panel.
+          scripts = re.findall(r"<script(?:\s[^>]*)?>(.*?)</script>",html,re.S)
+          assert len(scripts)==2, "Expected terminal and application scripts"
+          for n,script in enumerate(scripts):
+              Path(f"/tmp/agentdesk-ui-{n}.js").write_text(script)
+          (base / "xterm.js").unlink()
+          (base / "xterm.css").unlink()
+          PY
+          node --check /tmp/agentdesk-ui-0.js
+          node --check /tmp/agentdesk-ui-1.js
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -113,15 +141,24 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.9'
+          cache-read-only: false
       - name: Compile APK and lint
         working-directory: AgentDesk
-        run: gradle --no-daemon :app:assembleDebug :app:lintDebug
+        shell: bash
+        run: |
+          set -o pipefail
+          for attempt in 1 2 3; do
+            if gradle --no-daemon --max-workers=2 :app:assembleDebug :app:lintDebug 2>&1 | tee /tmp/agentdesk-gradle.log; then exit 0; fi
+            if ! grep -Eq '429|Too Many Requests|Read timed out|502 Bad Gateway|503 Service Unavailable' /tmp/agentdesk-gradle.log; then exit 1; fi
+            if [ "$attempt" -eq 3 ]; then exit 1; fi
+            sleep $((attempt * 25))
+          done
       - name: Verify signature and packaged runtime
         run: |
           APK=AgentDesk/app/build/outputs/apk/debug/app-debug.apk
           "$ANDROID_HOME/build-tools/35.0.0/apksigner" verify --verbose "$APK"
           unzip -l "$APK" | grep "assets/runtime-${{ matrix.abi }}.zip"
-          cp "$APK" AgentDesk-0.2.0-${{ matrix.abi }}.apk
+          cp "$APK" AgentDesk-0.2.1-${{ matrix.abi }}.apk
       - name: Compile Android runtime smoke test
         if: matrix.abi == 'x86_64'
         working-directory: AgentDesk
@@ -143,13 +180,13 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -partition-size 8192
           disable-animations: true
           script: |
-            adb install -r AgentDesk-0.2.0-x86_64.apk
+            adb install -r AgentDesk-0.2.1-x86_64.apk
             adb install -r AgentDesk/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -r -e class com.agentdesk.mobile.RuntimeSmokeTest com.agentdesk.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee android-runtime-test.txt
-            grep -q 'OK (1 test)' android-runtime-test.txt
+            grep -q 'OK (2 tests)' android-runtime-test.txt
       - uses: actions/upload-artifact@v4
         with:
-          name: AgentDesk-0.2.0-${{ matrix.abi }}-APK
-          path: AgentDesk-0.2.0-${{ matrix.abi }}.apk
+          name: AgentDesk-0.2.1-${{ matrix.abi }}-APK
+          path: AgentDesk-0.2.1-${{ matrix.abi }}.apk
           compression-level: 0
           if-no-files-found: error
