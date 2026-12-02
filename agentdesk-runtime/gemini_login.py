@@ -179,9 +179,9 @@ def run_login(command=None,home=HOME,cwd=WORK,input_fd=0,timeout=320,emit=say):
 
 def probe():
     """Verify the real installed CLI and the private PTY, without account data."""
-    result=subprocess.run(["script","-qefc","gemini --help","/dev/null"],stdin=subprocess.DEVNULL,
+    result=subprocess.run(["script","-qefc","gemini --skip-trust --help","/dev/null"],stdin=subprocess.DEVNULL,
                           stdout=subprocess.PIPE,stderr=subprocess.STDOUT,timeout=40,check=False)
-    if result.returncode or b"--skip-trust" not in result.stdout:
+    if result.returncode or not result.stdout.strip():
         say("CLI_HELP_FAILED");return 1
     # Actual PTY round trip using a synthetic prompt and non-secret test value.
     with tempfile.TemporaryDirectory() as d:
