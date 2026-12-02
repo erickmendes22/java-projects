@@ -17,12 +17,18 @@ import java.util.concurrent.*;
 
 public class MainActivity extends Activity {
     private final ExecutorService network=Executors.newFixedThreadPool(4);
+    private static final ExecutorService FILES=Executors.newSingleThreadExecutor();
+    private static final int PICK_ATTACHMENTS=19;
+    private static volatile boolean importing;
+    private static volatile String importStatus="";
+    private AttachmentStore attachments;
     private WebView view;
     private String token;
     private static final String LOCAL="http://127.0.0.1:"+RuntimeService.PORT;
     private static final String ROOT="file:///android_asset/index.html";
     @Override public void onCreate(Bundle state) {
         super.onCreate(state);
+        attachments=new AttachmentStore(this);
         token=getSharedPreferences("desk",MODE_PRIVATE).getString("rpc",null);
         if(token==null||!token.matches("[a-f0-9]{64}")){
             byte[] random=new byte[32];new SecureRandom().nextBytes(random);
@@ -67,6 +73,12 @@ public class MainActivity extends Activity {
                 finally{if(c!=null)c.disconnect();}
             });
         }
+        @JavascriptInterface public String attachments(){
+            try{return new JSONObject().put("files",attachments.list()).put("busy",importing).put("message",importStatus).toString();}catch(Exception e){return "{}";}
+        }
+        @JavascriptInterface public void removeAttachment(String id){
+            FILES.execute(()->{try{attachments.remove(id);importStatus="Anexo removido da biblioteca local.";}catch(Exception e){importStatus=e.getMessage();}});
+        }
         @JavascriptInterface public String state(){return RuntimeService.state(MainActivity.this).toString();}
         @JavascriptInterface public String authState(String offset){try{return RuntimeService.authState(Long.parseLong(offset)).toString();}catch(Exception e){return "{}";}}
         @JavascriptInterface public void authInput(String data){
@@ -75,9 +87,16 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void action(String name){
             runOnUiThread(()->{
                 switch(name){
+                    case "attach-files":
+                        if(importing){notifyText("Importacao em andamento.");break;}
+                        Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        try{startActivityForResult(pick,PICK_ATTACHMENTS);}catch(Exception e){notifyText("Nao foi possivel abrir o seletor de arquivos.");}break;
                     case "start":try{startRuntime();}catch(Exception e){notifyText(e.getMessage());}break;
                     case "stop":new AlertDialog.Builder(MainActivity.this).setTitle("Parar motor?").setMessage("As tarefas em andamento serão interrompidas. O trabalho local permanece salvo.").setPositiveButton("Parar",(d,w)->stopService(new Intent(MainActivity.this,RuntimeService.class))).setNegativeButton("Cancelar",null).show();break;
-                    case "codex":case "codex-device":case "gemini":case "gemini-manual":case "github":if(RuntimeService.instance==null||!"online".equals(RuntimeService.phase)){notifyText("Inicie o motor primeiro.");break;}RuntimeService.instance.login(name);break;
+                    case "agy-install":
+                        if(RuntimeService.instance==null||!"online".equals(RuntimeService.phase)){notifyText("Inicie o motor primeiro.");break;}
+                        new AlertDialog.Builder(MainActivity.this).setTitle("Instalar Antigravity CLI?").setMessage("Baixar e executar o instalador oficial do Google dentro do ambiente Linux privado. O download pode ser grande e requer rede.").setPositiveButton("Instalar",(d,w)->{if(RuntimeService.instance!=null)RuntimeService.instance.login("agy-install");}).setNegativeButton("Cancelar",null).show();break;
+                    case "agy":case "codex":case "codex-device":case "gemini":case "gemini-manual":case "github":if(RuntimeService.instance==null||!"online".equals(RuntimeService.phase)){notifyText("Inicie o motor primeiro.");break;}RuntimeService.instance.login(name);break;
                     case "auth-close":if(RuntimeService.instance!=null)RuntimeService.instance.stopAuth();break;
                     case "auth-browser":String u=RuntimeService.authState(0).optString("url","");if(!u.isEmpty())openUrl(u);else notifyText("Aguardando link de autorizacao.");break;
                     case "auth-copy-url":String link=RuntimeService.authState(0).optString("url","");if(!link.isEmpty()){ClipboardManager cb=(ClipboardManager)getSystemService(CLIPBOARD_SERVICE);cb.setPrimaryClip(ClipData.newPlainText("Autorizacao",link));notifyText("Link copiado. Abra somente no seu navegador.");}else notifyText("Aguardando link de autorizacao.");break;
@@ -92,6 +111,26 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_ATTACHMENTS&&result==RESULT_OK&&data!=null){
+            if(importing)return;
+            final List<Uri> chosen=AttachmentStore.uris(data);
+            if(chosen.isEmpty())return;
+            importing=true;importStatus="Copiando arquivos para o armazenamento privado...";
+            FILES.execute(()->{
+                int ok=0;List<String> errors=new ArrayList<>();
+                try{
+                    for(Uri uri:chosen){
+                        importStatus="Importando arquivo "+(ok+errors.size()+1)+" de "+chosen.size()+"...";
+                        try{attachments.add(uri);ok++;}
+                        catch(Exception e){errors.add(e.getMessage()==null?"Falha ao importar":e.getMessage());}
+                    }
+                }finally{
+                    importStatus=ok+" arquivo(s) importado(s)."+(errors.isEmpty()?"":" "+String.join(" · ",errors));
+                    importing=false;
+                }
+            });
+            return;
+        }
         if(request==8&&result==RESULT_OK&&data!=null&&data.getData()!=null){
             try(OutputStream out=getContentResolver().openOutputStream(data.getData(),"wt")){
                 out.write(("AgentDesk "+RuntimeService.VERSION+"\nAndroid "+Build.VERSION.RELEASE+" / "+Arrays.toString(Build.SUPPORTED_ABIS)+"\n"+RuntimeService.state(this).optString("log")).getBytes(StandardCharsets.UTF_8));notifyText("Diagnostico salvo.");
