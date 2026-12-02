@@ -213,6 +213,15 @@ public final class RuntimeService extends Service {
         env.put("TMPDIR",new File(workspace,"tmp").getPath());
         return pb.start();
     }
+    boolean probeGeminiAcp() throws Exception {
+        Process p=spawn("/usr/bin/python3","-u","/opt/agentdesk/auth_bridge.py","--probe");
+        try{
+            Future<?> output=IO.submit(()->drain(p,"[ACP probe]"));
+            if(!p.waitFor(65,TimeUnit.SECONDS)){terminate(p);return false;}
+            output.get(5,TimeUnit.SECONDS);
+            return p.exitValue()==0;
+        }finally{if(p.isAlive())terminate(p);}
+    }
     private void drain(Process p,String tag) {
         try(BufferedReader in=new BufferedReader(new InputStreamReader(p.getInputStream(),StandardCharsets.UTF_8))){
             String line;while((line=in.readLine())!=null)record(tag+" "+line);
