@@ -16,6 +16,10 @@ on:
         description: 'Run with existing ARM64 and x86_64 runtime artifacts'
         type: string
         default: '46968671891'
+      agy_run_id:
+        description: 'Optional previous run with validated Antigravity packages'
+        type: string
+        default: ''
 permissions:
   contents: read
   actions: read
@@ -59,6 +63,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   antigravity:
+    if: ${{ github.event_name != 'workflow_dispatch' || inputs.agy_run_id == '' }}
     name: Prepare Antigravity CLI (${{ matrix.abi }})
     strategy:
       fail-fast: false
@@ -73,7 +78,7 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Download and validate official CLI
-        run: bash agentdesk-runtime/bundle_agy.sh ${{ matrix.abi ${{ agy-package
+        run: bash agentdesk-runtime/bundle_agy.sh ${{ matrix.abi }} agy-package
       - uses: actions/upload-artifact@v4
         with:
           name: agy-${{ matrix.abi }}
@@ -84,7 +89,7 @@ jobs:
   apk:
     name: Build and verify APK (${{ matrix.abi }})
     needs: [runtime, antigravity]
-    if: ${{ !cancelled() && needs.antigravity.result == 'success' && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
+    if: ${{ !cancelled() && (needs.antigravity.result == 'success' || needs.antigravity.result == 'skipped') && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -114,6 +119,8 @@ jobs:
         with:
           name: agy-${{ matrix.abi }}
           path: AgentDesk/app/src/main/assets
+          github-token: ${{ github.token }}
+          run-id: ${{ inputs.agy_run_id || github.run_id }}
       - name: Verify bundled Antigravity archive
         working-directory: AgentDesk/app/src/main/assets
         run: sha256sum -c agy-${{ matrix.abi }}.sha256
