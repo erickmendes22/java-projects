@@ -217,7 +217,7 @@ public final class RuntimeService extends Service {
         Process p=spawn("/usr/bin/python3","-u","/opt/agentdesk/auth_bridge.py","--probe");
         try{
             Future<?> output=IO.submit(()->drain(p,"[ACP probe]"));
-            if(!p.waitFor(65,TimeUnit.SECONDS)){terminate(p);return false;}
+            if(!p.waitFor(95,TimeUnit.SECONDS)){terminate(p);return false;}
             output.get(5,TimeUnit.SECONDS);
             return p.exitValue()==0;
         }finally{if(p.isAlive())terminate(p);}
