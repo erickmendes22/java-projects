@@ -18,7 +18,7 @@ import java.util.zip.*;
 
 public final class RuntimeService extends Service {
     static final int PORT = 18765;
-    static final String VERSION = "0.3.2";
+    static final String VERSION = "0.3.3";
     private static final int NOTIFICATION = 202;
     private static final Object LOCK = new Object();
     private static final ExecutorService IO = Executors.newCachedThreadPool();
@@ -42,6 +42,7 @@ public final class RuntimeService extends Service {
     private static volatile boolean authActive;
     private static boolean authStopping;
     private static boolean geminiCodeRequired;
+    private static boolean authCompleted;
     private String pendingLogin;
     private long authStarted;
     private boolean manualReady;
@@ -176,9 +177,10 @@ public final class RuntimeService extends Service {
         record("Runtime extraido: "+count+" arquivos. ABI "+abi);
     }
     private void setupWorkspace() throws Exception {
-        mkdir(workspace);mkdir(new File(workspace,"auth-work"));mkdir(new File(workspace,"home"));mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
+        mkdir(workspace);mkdir(new File(workspace,"auth-work"));mkdir(new File(workspace,"home"));
+        Os.chmod(new File(workspace,"home").getPath(),0700);mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
         mkdir(new File(root,"rootfs/opt/agentdesk"));mkdir(new File(root,"rootfs/root"));mkdir(new File(root,"rootfs/tmp"));
-        for(String name:new String[]{"runner.py","auth_bridge.py","task_features.py","gemini_login.py"}){
+        for(String name:new String[]{"runner.py","auth_bridge.py","task_features.py","gemini_login.py","account_status.py"}){
             File destination=new File(workspace,name);
             try(InputStream in=getAssets().open(name);FileOutputStream out=new FileOutputStream(destination)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
         }
@@ -319,9 +321,10 @@ public final class RuntimeService extends Service {
           "--kill-on-exit","--link2symlink","--sysvipc","-0","-r",new File(root,"rootfs").getPath(),"-w","/root",
           "-b","/dev","-b","/proc","-b","/sys","-b",workspace.getPath()+":/opt/agentdesk",
           "-b",new File(workspace,"home").getPath()+":/root",
-          "/usr/bin/env","-i","HOME=/root","GEMINI_CLI_HOME=/root","USER=root","LOGNAME=root","LANG=C.UTF-8","TERM=xterm-256color",
+          "/usr/bin/env","-i","HOME=/root","CODEX_HOME=/root/.codex","GEMINI_CLI_HOME=/root","GEMINI_FORCE_FILE_STORAGE=true","TZ=UTC","USER=root","LOGNAME=root","LANG=C.UTF-8","TERM=xterm-256color",
           "PATH=/usr/local/bin:/root/.local/bin:/usr/bin:/bin:/usr/local/sbin:/usr/sbin:/sbin","BROWSER=/opt/agentdesk/browser","GH_BROWSER=/opt/agentdesk/browser",
           "TMPDIR=/tmp","SSL_CERT_FILE=/etc/ssl/certs/ca-certificates.crt"));
+        cmd.addAll(Arrays.asList("/bin/sh","-c","umask 077; exec \"$@\"", "agentdesk"));
         cmd.addAll(Arrays.asList(args));
         ProcessBuilder pb=new ProcessBuilder(cmd).directory(root).redirectErrorStream(true);
         Map<String,String> env=pb.environment();
@@ -417,7 +420,7 @@ public final class RuntimeService extends Service {
                 byte[] bytes=transcript.toByteArray();
                 int start=(int)Math.max(0,Math.min(bytes.length,cursor-offset));
                 byte[] more=Arrays.copyOfRange(bytes,start,bytes.length);
-                return new JSONObject().put("session",session).put("active",authActive).put("provider",provider).put("message",authMessage).put("mode",authMode).put("stopping",authStopping).put("needsCode",authActive&&!authStopping&&geminiCodeRequired).put("url",authActive&&!authStopping?authUrl:"")
+                return new JSONObject().put("session",session).put("active",authActive).put("provider",provider).put("message",authMessage).put("mode",authMode).put("completed",authCompleted).put("stopping",authStopping).put("needsCode",authActive&&!authStopping&&geminiCodeRequired).put("url",authActive&&!authStopping?authUrl:"")
                     .put("offset",offset+bytes.length).put("data",android.util.Base64.encodeToString(more,android.util.Base64.NO_WRAP));
             }catch(Exception e){return new JSONObject();}
         }
@@ -469,7 +472,7 @@ public final class RuntimeService extends Service {
                 requestAuthStopLocked("Encerrando autorizacao anterior para conectar a outra conta...");
                 return;
             }
-            authActive=true;authStopping=false;geminiCodeRequired=false;manualReady=false;pendingLogin=null;authMode=name;
+            authActive=true;authStopping=false;authCompleted=false;geminiCodeRequired=false;manualReady=false;pendingLogin=null;authMode=name;
             provider=name.startsWith("codex")?"codex":name.startsWith("gemini")?"gemini":name.startsWith("agy")?"agy":name;
             authUrl="";authMessage="Preparando autorizacao oficial";transcript=new ByteArrayOutputStream();offset=0;
             generation=++session;authStarted=SystemClock.elapsedRealtime();
@@ -569,11 +572,15 @@ public final class RuntimeService extends Service {
             }
             if(!child.waitFor(10,TimeUnit.SECONDS))terminate(child);
             int code=child.exitValue();
+            synchronized(AUTH){if(generation==session&&!authStopping&&code==0)authCompleted=true;}
             if(name.startsWith("gemini")){
                 boolean saved=geminiCredentialsSaved();
                 if(saved&&("gemini".equals(name)?confirmed&&code==0:manualReady||code==0))outcome="Credencial Google salva. A conta sera atualizada automaticamente.";
                 else outcome="Login Google nao confirmado (codigo "+code+"). Tente novamente ou use a alternativa manual.";
                 record("[auth] "+name+" terminou: codigo "+code+", credencial="+saved+", confirmacao CLI="+confirmed);
+            }else if("agy".equals(name)){
+                outcome=code==0?"Autorizacao encerrada. Verificando se a sessao foi realmente salva...":"Autorizacao Google nao concluida (codigo "+code+").";
+                record("[auth] agy encerrou: codigo "+code+"; verificacao independente necessaria.");
             }else{
                 outcome="agy-install".equals(name)?(code==0?"Antigravity instalada. Toque em Entrar para conectar a conta Google.":"Instalacao nao concluida (codigo "+code+"). Consulte a saida."):(code==0?"Autorizacao concluida. Atualizando conta...":"Autorizacao nao concluida (codigo "+code+"). Tente novamente.");
                 record("[auth] "+name+" terminou: codigo "+code);
@@ -619,6 +626,6 @@ public final class RuntimeService extends Service {
     void stopAuth(){synchronized(AUTH){pendingLogin=null;requestAuthStopLocked("Encerrando autorizacao...");}}
     @Override public void onDestroy(){
         closing=true;if(networkCallback!=null){try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}networkCallback=null;}synchronized(AUTH){pendingLogin=null;authStopping=true;session++;authUrl="";}if(auth!=null)auth.destroyForcibly();if(probe!=null)probe.destroyForcibly();if(motor!=null)motor.destroyForcibly();releaseWake();
-        phase="idle";message="Motor parado.";synchronized(AUTH){authActive=false;authStopping=false;geminiCodeRequired=false;auth=null;}instance=null;super.onDestroy();
+        phase="idle";message="Motor parado.";synchronized(AUTH){authActive=false;authStopping=false;authCompleted=false;geminiCodeRequired=false;auth=null;}instance=null;super.onDestroy();
     }
 }
