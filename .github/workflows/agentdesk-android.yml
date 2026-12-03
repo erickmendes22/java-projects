@@ -24,15 +24,24 @@ on:
         description: 'Run with previously validated Antigravity packages'
         type: string
         default: '46985207557'
+      unsigned_run_id:
+        description: 'Optional earlier run with unsigned APKs; skip recompilation'
+        type: string
+        default: ''
+      signing_mode:
+        description: 'Development uses cached test signing; release requires a private secret'
+        type: choice
+        options: [development, release]
+        default: development
 permissions:
   contents: read
   actions: read
 concurrency:
-  group: agentdesk-standalone
+  group: agentdesk-standalone-v2
   cancel-in-progress: true
 jobs:
   runtime:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_runtime }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_runtime && inputs.unsigned_run_id == '' }}
     name: Prepare Linux runtime (${{ matrix.abi }})
     strategy:
       fail-fast: false
@@ -67,7 +76,7 @@ jobs:
           if-no-files-found: error
           retention-days: 3
   antigravity:
-    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_agy }}
+    if: ${{ github.event_name == 'workflow_dispatch' && inputs.rebuild_agy && inputs.unsigned_run_id == '' }}
     name: Prepare Antigravity CLI (${{ matrix.abi }})
     strategy:
       fail-fast: false
@@ -93,7 +102,7 @@ jobs:
   apk:
     name: Build and verify APK (${{ matrix.abi }})
     needs: [runtime, antigravity]
-    if: ${{ !cancelled() && (needs.antigravity.result == 'success' || needs.antigravity.result == 'skipped') && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
+    if: ${{ !cancelled() && !((inputs.unsigned_run_id != '' && github.event_name == 'workflow_dispatch') || (github.event_name == 'push' && github.event.head_commit.message == 'Configure automatic development signing and reuse completed APK compilation')) && (needs.antigravity.result == 'success' || needs.antigravity.result == 'skipped') && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -252,28 +261,24 @@ jobs:
           overwrite: true
           retention-days: 7
   sign:
-    name: Sign permanent APK (${{ matrix.abi }})
+    name: Sign APKs with stable identity
     needs: apk
+    if: ${{ !cancelled() && (needs.apk.result == 'success' || (needs.apk.result == 'skipped' && ((inputs.unsigned_run_id != '' && github.event_name == 'workflow_dispatch') || (github.event_name == 'push' && github.event.head_commit.message == 'Configure automatic development signing and reuse completed APK compilation')))) }}
     runs-on: ubuntu-24.04
-    timeout-minutes: 15
-    strategy:
-      fail-fast: false
-      matrix:
-        abi: [arm64, x86_64]
+    timeout-minutes: 25
+    permissions:
+      contents: write
+      actions: read
+    concurrency:
+      group: agentdesk-signing-identity-v1
+      cancel-in-progress: false
+    env:
+      SOURCE_RUN_ID: ${{ inputs.unsigned_run_id || ((github.event_name == 'push' && github.event.head_commit.message == 'Configure automatic development signing and reuse completed APK compilation') && '47009064170') || github.run_id }}
+      SIGNING_MODE: ${{ inputs.signing_mode || 'development' }}
+      DEV_KEY: agentdesk-development-signing-v1
+      DEV_TAG: agentdesk-development-signing-v1
     steps:
       - uses: actions/checkout@v4
-      - name: Require persistent signing secret
-        env:
-          AGENTDESK_SIGNING_BUNDLE: ${{ secrets.AGENTDESK_SIGNING_BUNDLE }}
-        run: |
-          if [ -z "$AGENTDESK_SIGNING_BUNDLE" ]; then
-            echo "::error::Configure AGENTDESK_SIGNING_BUNDLE in repository Actions secrets. Then rerun only failed signing jobs; the unsigned candidates are retained."
-            exit 1
-          fi
-      - uses: actions/download-artifact@v4
-        with:
-          name: unsigned-0.3.4-${{ matrix.abi }}
-          path: unsigned
       - uses: actions/setup-java@v4
         with:
           distribution: temurin
@@ -281,21 +286,154 @@ jobs:
       - name: Ensure Android signing tools
         run: |
           set -euo pipefail
-          SDK="${ANDROID_HOME:-/usr/local/lib/android/sdk}"
+          SDK="$(printenv ANDROID_HOME || echo /usr/local/lib/android/sdk)"
           if [[ ! -x "$SDK/build-tools/35.0.0/apksigner" || ! -x "$SDK/build-tools/35.0.0/zipalign" ]]; then
             MANAGER="$(find "$SDK/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)"
             "$MANAGER" --sdk_root="$SDK" 'build-tools;35.0.0'
           fi
           echo "ANDROID_HOME=$SDK" >> "$GITHUB_ENV"
-      - name: Sign and verify permanent certificate
+      - name: Restore exact development signing key
+        if: env.SIGNING_MODE == 'development'
+        id: dev_cache
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.android/agentdesk-dev.keystore
+          key: agentdesk-development-signing-v1
+      - name: Generate only on first use and check certificate identity
+        if: env.SIGNING_MODE == 'development'
+        shell: bash
+        env:
+          CACHE_HIT: ${{ steps.dev_cache.outputs.cache-hit }}
+        run: |
+          set -euo pipefail
+          umask 077
+          key="$HOME/.android/agentdesk-dev.keystore"
+          ref="refs/tags/$DEV_TAG"
+          existing="$(git ls-remote --refs origin "$ref")"
+          if [[ -n "$existing" ]]; then
+            git fetch --no-tags origin "$ref:$ref"
+            test "$(git cat-file -t "$ref")" = tag
+            pin="$(git for-each-ref --format='%(contents:subject)' "$ref")"
+            [[ "$pin" =~ ^[a-f0-9]{64}$ ]]
+            if [[ "$CACHE_HIT" != true || ! -f "$key" ]]; then
+              echo "::error::The established development signing key is missing. Refusing to generate a new identity."
+              exit 1
+            fi
+          else
+            pin=""
+            if [[ "$CACHE_HIT" != true ]]; then
+              test ! -e "$key"
+              mkdir -p "$HOME/.android"
+              keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass android -keypass android -alias androiddebugkey -keyalg RSA -keysize 2048 -validity 10000 -dname 'CN=AgentDesk Development,O=AgentDesk,C=BR'
+            fi
+          fi
+          test -f "$key"
+          chmod 600 "$key"
+          fingerprint="$(keytool -exportcert -storetype PKCS12 -keystore "$key" -storepass android -alias androiddebugkey | sha256sum | cut -d ' ' -f 1)"
+          [[ "$fingerprint" =~ ^[a-f0-9]{64}$ ]]
+          if [[ -n "$pin" && "$pin" != "$fingerprint" ]]; then
+            echo "::error::Cached signing certificate changed; publication blocked."
+            exit 1
+          fi
+          echo "DEV_FINGERPRINT=$fingerprint" >> "$GITHUB_ENV"
+          echo "DEV_PIN_EXISTS=$([[ -n "$pin" ]] && echo true || echo false)" >> "$GITHUB_ENV"
+          echo "Development signer SHA-256: $fingerprint"
+      - name: Save new development signing key
+        if: env.SIGNING_MODE == 'development' && steps.dev_cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@v4
+        with:
+          path: ~/.android/agentdesk-dev.keystore
+          key: agentdesk-development-signing-v1
+      - name: Record public certificate pin once
+        if: env.SIGNING_MODE == 'development' && env.DEV_PIN_EXISTS == 'false'
+        shell: bash
+        run: |
+          set -euo pipefail
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' tag -a "$DEV_TAG" "$GITHUB_SHA" -m "$DEV_FINGERPRINT"
+          git push origin "refs/tags/$DEV_TAG"
+      - name: Download existing unsigned ARM64 APK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name unsigned-0.3.4-arm64 --dir unsigned/arm64
+      - name: Sign and verify ARM64
         env:
           AGENTDESK_SIGNING_BUNDLE: ${{ secrets.AGENTDESK_SIGNING_BUNDLE }}
+        shell: bash
         run: |
-          python3 agentdesk-runtime/sign_apk.py --build-tools "$ANDROID_HOME/build-tools/35.0.0" --input unsigned/AgentDesk-0.3.4-${{ matrix.abi }}-unsigned.apk --output dist/AgentDesk-0.3.4-${{ matrix.abi }}.apk
+          set -euo pipefail
+          mkdir -p dist/arm64
+          input=unsigned/arm64/AgentDesk-0.3.4-arm64-unsigned.apk
+          output=dist/arm64/AgentDesk-0.3.4-arm64.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ "$SIGNING_MODE" == release ]]; then
+            python3 agentdesk-runtime/sign_apk.py --build-tools "$tools" --input "$input" --output "$output"
+          else
+            "$tools/zipalign" -f 4 "$input" "$RUNNER_TEMP/arm64-aligned.apk"
+            "$tools/apksigner" sign --ks "$HOME/.android/agentdesk-dev.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$output" "$RUNNER_TEMP/arm64-aligned.apk"
+            cert="$("$tools/apksigner" verify --verbose --print-certs "$output")"
+            echo "$cert"
+            actual="$(printf '%s\n' "$cert" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            [[ "$actual" == "$DEV_FINGERPRINT" ]]
+            "$tools/zipalign" -c 4 "$output"
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: AgentDesk-0.3.4-${{ matrix.abi }}-APK
-          path: dist/
+          name: AgentDesk-0.3.4-arm64-${{ env.SIGNING_MODE }}-APK
+          path: dist/arm64/
+          compression-level: 0
+          if-no-files-found: error
+          overwrite: true
+      - name: Retrieve x86_64 only after its compile and Android tests
+        id: x86
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          for attempt in $(seq 1 30); do
+            present="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="unsigned-0.3.4-x86_64" and .expired==false) | .id')"
+            if [[ -n "$present" ]]; then
+              gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name unsigned-0.3.4-x86_64 --dir unsigned/x86_64
+              echo "ready=true" >> "$GITHUB_OUTPUT"
+              exit 0
+            fi
+            state="$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID" --jq .status)"
+            if [[ "$state" == completed || "$SOURCE_RUN_ID" == "$GITHUB_RUN_ID" ]]; then break; fi
+            sleep 10
+          done
+          echo "::warning::x86_64 candidate unavailable or Android validation not completed; only the compiled ARM64 artifact was signed."
+          echo "ready=false" >> "$GITHUB_OUTPUT"
+      - name: Sign and verify x86_64
+        if: steps.x86.outputs.ready == 'true'
+        env:
+          AGENTDESK_SIGNING_BUNDLE: ${{ secrets.AGENTDESK_SIGNING_BUNDLE }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p dist/x86_64
+          input=unsigned/x86_64/AgentDesk-0.3.4-x86_64-unsigned.apk
+          output=dist/x86_64/AgentDesk-0.3.4-x86_64.apk
+          tools="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ "$SIGNING_MODE" == release ]]; then
+            python3 agentdesk-runtime/sign_apk.py --build-tools "$tools" --input "$input" --output "$output"
+          else
+            "$tools/zipalign" -f 4 "$input" "$RUNNER_TEMP/x86_64-aligned.apk"
+            "$tools/apksigner" sign --ks "$HOME/.android/agentdesk-dev.keystore" --ks-key-alias androiddebugkey --ks-pass pass:android --key-pass pass:android --out "$output" "$RUNNER_TEMP/x86_64-aligned.apk"
+            cert="$("$tools/apksigner" verify --verbose --print-certs "$output")"
+            echo "$cert"
+            actual="$(printf '%s\n' "$cert" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+            [[ "$actual" == "$DEV_FINGERPRINT" ]]
+            "$tools/zipalign" -c 4 "$output"
+          fi
+      - uses: actions/upload-artifact@v4
+        if: steps.x86.outputs.ready == 'true'
+        with:
+          name: AgentDesk-0.3.4-x86_64-${{ env.SIGNING_MODE }}-APK
+          path: dist/x86_64/
           compression-level: 0
           if-no-files-found: error
           overwrite: true
