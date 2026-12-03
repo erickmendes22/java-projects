@@ -34,6 +34,28 @@ public class RuntimeSmokeTest {
             assertTrue("WebView terminal or task controls failed to render",ready);
         }
     }
+    @Test public void preparesCodexHomeWithoutOverwritingExistingData() throws Exception {
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)) {
+            final java.io.File[] cache={null};
+            scenario.onActivity(a->cache[0]=a.getCacheDir());
+            java.nio.file.Path home=java.nio.file.Files.createTempDirectory(cache[0].toPath(),"codex-home-test");
+            java.nio.file.Path codex=home.resolve(".codex");
+            java.nio.file.Path fixture=codex.resolve("config.toml");
+            try{
+                assertFalse(java.nio.file.Files.exists(codex));
+                RuntimeService.prepareAccountHome(home.toFile());
+                assertTrue(java.nio.file.Files.isDirectory(codex));
+                byte[] old="fixture = true\n".getBytes(java.nio.charset.StandardCharsets.UTF_8);
+                java.nio.file.Files.write(fixture,old);
+                RuntimeService.prepareAccountHome(home.toFile());
+                assertArrayEquals(old,java.nio.file.Files.readAllBytes(fixture));
+            }finally{
+                java.nio.file.Files.deleteIfExists(fixture);
+                java.nio.file.Files.deleteIfExists(codex);
+                java.nio.file.Files.deleteIfExists(home);
+            }
+        }
+    }
     @Test public void installedRuntimeStartsAndChecksAllClis() {
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)) {
             scenario.onActivity(MainActivity::startRuntime);
@@ -42,6 +64,7 @@ public class RuntimeSmokeTest {
                 if("online".equals(RuntimeService.phase)) {
                     try {
                         assertNotNull(RuntimeService.instance);
+                        assertTrue("Actual Codex login status failed on fresh Android install",RuntimeService.instance.probeCodexLoginStatus());
                         assertFalse("Stale authorization session accepted",RuntimeService.instance.submitGeminiCode(-1,"fixture-code"));
                         assertTrue("Bundled Antigravity startup failed",RuntimeService.instance.probeAgy());
                         boolean ok=RuntimeService.instance.probeGeminiLogin();
@@ -49,7 +72,7 @@ public class RuntimeSmokeTest {
                         scenario.onActivity(a->diagnostic[0]=RuntimeService.state(a).optString("log"));
                         assertTrue("Gemini CLI manual-login PTY probe failed: "+diagnostic[0],ok);
                     }
-                    catch(Exception e){fail("Gemini login probe error: "+e.getClass().getSimpleName());}
+                    catch(Exception e){fail("CLI authentication preflight error: "+e.getClass().getSimpleName());}
                     return;
                 }
                 if("failed".equals(RuntimeService.phase))break;
