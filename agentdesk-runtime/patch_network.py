@@ -9,11 +9,11 @@ shutil.copy2(src/"test_account_status.py",root/"tests/test_account_status.py")
 p=root/"app/build.gradle"
 s=p.read_text()
 assert "versionCode 6" in s and "versionName '0.3.1'" in s
-p.write_text(s.replace("versionCode 6","versionCode 9").replace("versionName '0.3.1'","versionName '0.3.4'"))
+p.write_text(s.replace("versionCode 6","versionCode 10").replace("versionName '0.3.1'","versionName '0.3.5'"))
 p=assets/"runner.py"
 s=p.read_text()
 assert '"version": "0.3.1"' in s
-s=s.replace('"version": "0.3.1"','"version": "0.3.4"')
+s=s.replace('"version": "0.3.1"','"version": "0.3.5"')
 s=s.replace("Instale o agente oficial para usar contas Google pessoais.","Antigravity integrada indisponivel. Use Reparar e consulte o diagnostico.")
 # Account state is never inferred from the version or successful login exit.
 assert "def accounts():" in s
@@ -43,6 +43,34 @@ s=s.replace(marker,'''def remote_branches(repo):
 
 class Coordinator:''',1)
 shutil.copy2(src/"test_branches.py",root/"tests/test_branches.py")
+# Do not register a queued job until its state and attachments are persisted.
+old='''            self.jobs[job["id"]] = job
+            self.events[job["id"]] = threading.Event()
+            self.processes[job["id"]] = set()
+            self.save(job)
+            self.pool.submit(self.execute, job)
+            return copy.deepcopy(job)'''
+new='''            try:
+                self.save(job)
+            except Exception as exc:
+                shutil.rmtree(folder,ignore_errors=True)
+                raise DeskError("Nao foi possivel salvar a tarefa local ("+type(exc).__name__+"). Verifique o armazenamento.") from exc
+            self.jobs[job["id"]] = job
+            self.events[job["id"]] = threading.Event()
+            self.processes[job["id"]] = set()
+            try:
+                self.pool.submit(self.execute, job)
+            except Exception as exc:
+                self.jobs.pop(job["id"],None)
+                self.events.pop(job["id"],None)
+                self.processes.pop(job["id"],None)
+                shutil.rmtree(folder,ignore_errors=True)
+                raise DeskError("Nao foi possivel enfileirar a tarefa.") from exc
+            return copy.deepcopy(job)'''
+assert s.count(old)==1
+s=s.replace(old,new,1)
+shutil.copy2(src/"task_launch_probe.py",assets/"task_launch_probe.py")
+shutil.copy2(src/"test_task_launch.py",root/"tests/test_task_launch.py")
 p.write_text(s)
 p=assets/"index.html"
 s=p.read_text()
@@ -94,5 +122,10 @@ rep("if(refresh&&lastAccounts.agy?.state==='connected')refreshModels(false);","i
 # Reset stale requests when changing repository; preserve explicit branch choice
 # for draft restoration if the remote still contains it.
 rep("$('repo').value=r.name;$('branch').value=r.branch;$('run-repo').value=r.name;loadBranches()","$('repo').value=r.name;$('branch').value=r.branch;$('run-repo').value=r.name;loadBranches();saveDraft()")
+# Always show validation errors and launch progress in the form itself.
+rep('<p class="sub" style="margin-bottom:0">Sem push automático.', '<div id="launch-status" class="notice hidden" role="status" aria-live="polite" style="margin-top:12px"></div><p class="sub" style="margin-bottom:0">Sem push automático.')
+a=s.index("async function createJob(){")
+b=s.index("function cls(",a)
+s=s[:a]+(src/"task_launch.js").read_text()+"\n"+s[b:]
 p.write_text(s)
-print("Codex and full branch selector patch 0.3.4 applied.")
+print("Task launch and confirmation patch 0.3.5 applied.")
