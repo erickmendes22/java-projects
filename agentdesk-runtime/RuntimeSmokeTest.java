@@ -34,6 +34,67 @@ public class RuntimeSmokeTest {
             assertTrue("WebView terminal or task controls failed to render",ready);
         }
     }
+    private String evaluate(ActivityScenario<MainActivity> scenario,String script) throws Exception {
+        CountDownLatch latch=new CountDownLatch(1);
+        AtomicReference<String> value=new AtomicReference<>("");
+        scenario.onActivity(a->{
+            WebView web=(WebView)((android.view.ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);
+            web.evaluateJavascript(script,result->{value.set(result);latch.countDown();});
+        });
+        assertTrue("JavaScript callback timed out",latch.await(8,TimeUnit.SECONDS));
+        return value.get();
+    }
+    private void awaitJs(ActivityScenario<MainActivity> scenario,String script) throws Exception {
+        long until=SystemClock.elapsedRealtime()+20000;
+        while(SystemClock.elapsedRealtime()<until){
+            if("true".equals(evaluate(scenario,script)))return;
+            SystemClock.sleep(200);
+        }
+        fail("Expected WebView condition: "+script);
+    }
+    private void pressConfirmation(ActivityScenario<MainActivity> scenario,boolean accept) {
+        long until=SystemClock.elapsedRealtime()+15000;
+        while(SystemClock.elapsedRealtime()<until){
+            final boolean[] clicked={false};
+            scenario.onActivity(a->{
+                android.app.AlertDialog dialog=a.currentConfirmation();
+                if(dialog!=null&&dialog.isShowing()){
+                    dialog.getButton(accept?android.content.DialogInterface.BUTTON_POSITIVE:android.content.DialogInterface.BUTTON_NEGATIVE).performClick();
+                    clicked[0]=true;
+                }
+            });
+            if(clicked[0])return;
+            SystemClock.sleep(150);
+        }
+        fail("Native confirmation dialog did not appear");
+    }
+    @Test public void taskButtonConfirmsAndSubmitsExactlyOnce() throws Exception {
+        try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)){
+            awaitJs(scenario,"typeof taskSpec==='function'&&!!document.getElementById('launch-status')");
+            // Exercise the real WebView and native confirmation UI, with only
+            // the remote response stubbed. No user credentials or live model calls.
+            assertEquals("true",evaluate(scenario,
+                "(function(){window.fixturePosts=0;window.fixtureReject=false;"+
+                "window.fixtureJob={id:'1234567890abcdef',status:'queued',repo:'example/fixture',branch:'main',objective:'Fixture',created:1,updated:1,tasks:[],attachments:[],test_result:'not_run',review:null,reviewer:{provider:'codex'},error:null};"+
+                "api=async function(method,path,body){if(method==='POST'&&path==='/jobs'){window.fixturePosts++;if(window.fixtureReject)throw Error('Fixture motor recusou');return {job:window.fixtureJob}}if(path==='/health')return {ok:true};if(path==='/jobs')return {jobs:[window.fixtureJob]};if(path==='/jobs/'+window.fixtureJob.id)return {job:window.fixtureJob,log:'fixture'};return {}};"+
+                "setOnline(true);workers=[{provider:'codex',model:'',effort:'',task:''}];plannerChoice={provider:'codex',model:'',effort:''};reviewerChoice={provider:'codex',model:'',effort:''};selectedAttachments.clear();$('repo').value='example/fixture';$('branch').value='main';$('objective').value='';$('mode').value='auto';$('relaxed').checked=false;$('start-job').click();return window.fixturePosts===0&&$('launch-status').textContent.includes('objetivo')})()"));
+            evaluate(scenario,"$('objective').value='Fixture';$('relaxed').checked=true;true");
+            scenario.onActivity(a->{
+                WebView web=(WebView)((android.view.ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);
+                web.evaluateJavascript("document.getElementById('start-job').click()",null);
+            });
+            pressConfirmation(scenario,false);
+            awaitJs(scenario,"window.fixturePosts===0&&!creatingJob&&$('launch-status').textContent.includes('não autorizada')");
+            scenario.onActivity(a->{
+                WebView web=(WebView)((android.view.ViewGroup)a.findViewById(android.R.id.content)).getChildAt(0);
+                web.evaluateJavascript("document.getElementById('start-job').click()",null);
+            });
+            pressConfirmation(scenario,true);
+            awaitJs(scenario,"window.fixturePosts===1&&!creatingJob&&jobId==='1234567890abcdef'&&activeTab==='jobs'");
+            assertEquals("true",evaluate(scenario,"(function(){tab('work');window.fixtureReject=true;$('relaxed').checked=false;$('start-job').click();return true})()"));
+            awaitJs(scenario,"window.fixturePosts===2&&!creatingJob&&$('launch-status').textContent.includes('Fixture motor recusou')");
+        }
+    }
     @Test public void preparesCodexHomeWithoutOverwritingExistingData() throws Exception {
         try(ActivityScenario<MainActivity> scenario=ActivityScenario.launch(MainActivity.class)) {
             final java.io.File[] cache={null};
@@ -65,6 +126,10 @@ public class RuntimeSmokeTest {
                     try {
                         assertNotNull(RuntimeService.instance);
                         assertTrue("Actual Codex login status failed on fresh Android install",RuntimeService.instance.probeCodexLoginStatus());
+                        boolean taskOk=RuntimeService.instance.probeTaskLaunch();
+                        final String[] taskDiagnostic={""};
+                        scenario.onActivity(a->taskDiagnostic[0]=RuntimeService.state(a).optString("log"));
+                        assertTrue("Task launch integration failed: "+taskDiagnostic[0],taskOk);
                         assertFalse("Stale authorization session accepted",RuntimeService.instance.submitGeminiCode(-1,"fixture-code"));
                         assertTrue("Bundled Antigravity startup failed",RuntimeService.instance.probeAgy());
                         boolean ok=RuntimeService.instance.probeGeminiLogin();
