@@ -28,6 +28,21 @@ s=s.replace('path == "/accounts": data = accounts()', 'path == "/accounts": data
 marker='return {"ok":True,"detail":"Antigravity respondeu a uma solicitacao real."}'
 assert marker in s
 s=s.replace(marker,'account_check.remember_status({"state":"connected","detail":"Resposta real do modelo verificada."})\n                '+marker)
+# Keep GitHub's full pagination, normalize records rather than limiting the list.
+old='''                raw = simple(["gh", "api", f"repos/{repo}/branches?per_page=100", "--paginate", "--jq", ".[].name"], timeout=60)
+                data = {"branches": raw.splitlines()}'''
+assert old in s
+s=s.replace(old,'''                data = remote_branches(repo)''')
+marker="class Coordinator:"
+assert marker in s
+s=s.replace(marker,'''def remote_branches(repo):
+    repo = valid_repo(repo)
+    raw = simple(["gh", "api", f"repos/{repo}/branches?per_page=100", "--paginate", "--jq", ".[].name"], timeout=90)
+    names = list(dict.fromkeys(x for x in raw.splitlines() if x.strip()))
+    return {"branches": names, "count": len(names)}
+
+class Coordinator:''',1)
+shutil.copy2(src/"test_branches.py",root/"tests/test_branches.py")
 p.write_text(s)
 p=assets/"index.html"
 s=p.read_text()
@@ -67,5 +82,17 @@ rep("if(authWasActive&&!a.active&&online){$('auth-response').value='';loadAccoun
   if(a.mode==='agy'&&!a.active&&a.completed&&verifiedAuthSession===a.session)$('auth-message').textContent=verifiedAuthDetail;
 """)
 rep("Siga a autorização Google da CLI. Se o navegador exibir um código, cole somente esse código no campo de resposta.","Siga a autorização oficial no navegador. Quando a CLI terminar, o aplicativo verificará a sessão em um novo processo. Se o navegador solicitar um código, cole-o apenas enquanto a autorização estiver ativa.")
+old='<div class="field"><label>Branch de origem</label><div class="row"><input id="branch" style="flex:1;min-width:100px" value="main" list="branches" autocapitalize="none" spellcheck="false"><datalist id="branches"></datalist><button class="small" onclick="loadBranches()">Branches</button></div></div>'
+new='''<div class="field"><div class="row between"><label>Branch de origem</label><button id="branch-refresh" class="small" onclick="loadBranches()">Atualizar</button></div><input id="branch-filter" type="search" placeholder="Filtrar branches (opcional)" oninput="renderBranches()" autocapitalize="none" spellcheck="false"><select id="branch-list" style="width:100%;margin-top:8px;min-width:0" onchange="selectBranch()" aria-label="Todas as branches remotas"><option value="">Carregar branches…</option></select><p id="branch-count" class="sub">Selecione um repositório para listar suas branches.</p><details><summary>Informar branch manualmente</summary><input id="branch" value="main" autocapitalize="none" spellcheck="false" oninput="renderBranches();saveDraft()"></details></div>'''
+rep(old,new)
+start=s.index("async function loadBranches(){")
+end=s.index("function renderRepos()",start)
+s=s[:start]+(src/"branch_picker.js").read_text()+"\n"+s[end:]
+rep("if(becameOnline)refreshModels(false);","if(becameOnline){refreshModels(false);if($('repo').value.trim())loadBranches();}")
+# The task form also refreshes the selected branch after a GitHub login.
+rep("if(refresh&&lastAccounts.agy?.state==='connected')refreshModels(false);","if(refresh&&lastAccounts.agy?.state==='connected')refreshModels(false);if(lastAccounts.github?.state==='connected'&&$('repo').value.trim()&&(!loadedBranches.length||refresh))loadBranches();")
+# Reset stale requests when changing repository; preserve explicit branch choice
+# for draft restoration if the remote still contains it.
+rep("$('repo').value=r.name;$('branch').value=r.branch;$('run-repo').value=r.name;loadBranches()","$('repo').value=r.name;$('branch').value=r.branch;$('run-repo').value=r.name;loadBranches();saveDraft()")
 p.write_text(s)
-print("Integrated account verification patch 0.3.4 applied.")
+print("Codex and full branch selector patch 0.3.4 applied.")
