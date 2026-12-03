@@ -52,16 +52,21 @@ public class MainActivity extends Activity {
                     result.cancel();return true;
                 }
                 final java.util.concurrent.atomic.AtomicBoolean answered=new java.util.concurrent.atomic.AtomicBoolean();
+                final boolean[] approved={false};
                 AlertDialog dialog=new AlertDialog.Builder(MainActivity.this)
                     .setTitle("Confirmar ação")
                     .setMessage(message)
-                    .setPositiveButton("Confirmar",(d,w)->{if(answered.compareAndSet(false,true))result.confirm();})
-                    .setNegativeButton("Cancelar",(d,w)->{if(answered.compareAndSet(false,true))result.cancel();})
+                    .setPositiveButton("Confirmar",(d,w)->approved[0]=true)
+                    .setNegativeButton("Cancelar",(d,w)->approved[0]=false)
                     .create();
                 jsConfirmation=dialog;
                 dialog.setOnDismissListener(d->{
                     if(jsConfirmation==dialog)jsConfirmation=null;
-                    if(answered.compareAndSet(false,true))result.cancel();
+                    // Release the first dialog before resuming JS: a task can
+                    // legitimately require both attachment and sandbox consent.
+                    if(answered.compareAndSet(false,true)){
+                        if(approved[0])result.confirm();else result.cancel();
+                    }
                 });
                 try{dialog.show();}
                 catch(RuntimeException ex){jsConfirmation=null;if(answered.compareAndSet(false,true))result.cancel();}
