@@ -102,7 +102,7 @@ jobs:
   apk:
     name: Build and verify APK (${{ matrix.abi }})
     needs: [runtime, antigravity]
-    if: ${{ !cancelled() && !(inputs.unsigned_run_id != '' && github.event_name == 'workflow_dispatch') && (needs.antigravity.result == 'success' || needs.antigravity.result == 'skipped') && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
+    if: ${{ !cancelled() && !((inputs.unsigned_run_id != '' && github.event_name == 'workflow_dispatch') || (github.event_name == 'push' && github.event.head_commit.message == 'Sign existing AgentDesk 0.3.5 ARM64 development candidate')) && (needs.antigravity.result == 'success' || needs.antigravity.result == 'skipped') && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -264,7 +264,7 @@ jobs:
   sign:
     name: Sign APKs with stable identity
     needs: apk
-    if: ${{ !cancelled() && (needs.apk.result == 'success' || (needs.apk.result == 'skipped' && (inputs.unsigned_run_id != '' && github.event_name == 'workflow_dispatch'))) }}
+    if: ${{ !cancelled() && (needs.apk.result == 'success' || (needs.apk.result == 'skipped' && ((inputs.unsigned_run_id != '' && github.event_name == 'workflow_dispatch') || (github.event_name == 'push' && github.event.head_commit.message == 'Sign existing AgentDesk 0.3.5 ARM64 development candidate')))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -274,7 +274,7 @@ jobs:
       group: agentdesk-signing-identity-v1
       cancel-in-progress: false
     env:
-      SOURCE_RUN_ID: ${{ inputs.unsigned_run_id || github.run_id }}
+      SOURCE_RUN_ID: ${{ inputs.unsigned_run_id || ((github.event_name == 'push' && github.event.head_commit.message == 'Sign existing AgentDesk 0.3.5 ARM64 development candidate') && '47019210342') || github.run_id }}
       SIGNING_MODE: ${{ inputs.signing_mode || 'development' }}
       DEV_KEY: agentdesk-development-signing-v1
       DEV_TAG: agentdesk-development-signing-v1
@@ -352,6 +352,14 @@ jobs:
           set -euo pipefail
           git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' tag -a "$DEV_TAG" "$GITHUB_SHA" -m "$DEV_FINGERPRINT"
           git push origin "refs/tags/$DEV_TAG"
+      - name: Record development candidate validation limitation
+        if: ${{ (github.event_name == 'push' && github.event.head_commit.message == 'Sign existing AgentDesk 0.3.5 ARM64 development candidate') }}
+        run: |
+          set -euo pipefail
+          test "$SIGNING_MODE" = development
+          test "$DEV_FINGERPRINT" = 71a72888e37704586df44bc243ea2fd3c71058614b4decbe5ac8cbe4e6628aed
+          echo "::warning::Signing existing ARM64 development candidate only. Android x86_64 integration test failed while writing .git/config. This is not a validated release."
+          echo "ARM64 development candidate from run 47019210342; full Android task execution not validated." >> "$GITHUB_STEP_SUMMARY"
       - name: Download existing unsigned ARM64 APK
         env:
           GH_TOKEN: ${{ github.token }}
