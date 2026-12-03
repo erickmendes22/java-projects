@@ -18,7 +18,7 @@ import java.util.zip.*;
 
 public final class RuntimeService extends Service {
     static final int PORT = 18765;
-    static final String VERSION = "0.3.3";
+    static final String VERSION = "0.3.4";
     private static final int NOTIFICATION = 202;
     private static final Object LOCK = new Object();
     private static final ExecutorService IO = Executors.newCachedThreadPool();
@@ -176,9 +176,21 @@ public final class RuntimeService extends Service {
         if(!stageDir.renameTo(root))throw new IOException("Falha ao ativar runtime");
         record("Runtime extraido: "+count+" arquivos. ABI "+abi);
     }
+    static void prepareAccountHome(File home) throws Exception {
+        // CODEX_HOME is explicitly set by spawn(). Codex refuses to load its
+        // configuration if the directory does not exist. Create it on the
+        // Android side, before PRoot binds home to /root. Never remove or
+        // replace an existing configuration or credential.
+        mkdir(home);
+        Os.chmod(home.getPath(),0700);
+        File codex=new File(home,".codex");
+        mkdir(codex);
+        Os.chmod(codex.getPath(),0700);
+    }
     private void setupWorkspace() throws Exception {
-        mkdir(workspace);mkdir(new File(workspace,"auth-work"));mkdir(new File(workspace,"home"));
-        Os.chmod(new File(workspace,"home").getPath(),0700);mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
+        mkdir(workspace);mkdir(new File(workspace,"auth-work"));
+        prepareAccountHome(new File(workspace,"home"));
+        mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
         mkdir(new File(root,"rootfs/opt/agentdesk"));mkdir(new File(root,"rootfs/root"));mkdir(new File(root,"rootfs/tmp"));
         for(String name:new String[]{"runner.py","auth_bridge.py","task_features.py","gemini_login.py","account_status.py"}){
             File destination=new File(workspace,name);
@@ -337,6 +349,325 @@ public final class RuntimeService extends Service {
         env.put("PROOT_L2S_DIR",new File(workspace,"l2s").getPath());
         env.put("TMPDIR",new File(workspace,"tmp").getPath());
         return pb.start();
+    }
+    boolean probeCodexLoginStatus() throws Exception {
+        // A fresh install is expected to return 1 with "Not logged in".
+        // Merely running --version does NOT load the auth configuration.
+        // Keep provider output private: only the classified outcome enters
+        // the diagnostic log.
+        Process p=spawn("/bin/sh","-c",
+            "if [ \"$CODEX_HOME\" != \"$HOME/.codex\" ] || [ ! -d \"$CODEX_HOME\" ] || [ ! -w \"$CODEX_HOME\" ]; then echo 'CODEX_HOME indisponivel'; exit 2; fi; "+
+            "result=$(codex login status 2>&1); rc=$?; "+
+            "if printf '%s' \"$result\" | grep -qiE 'Error loading configuration|CODEX_HOME points to|could not create PATH aliases'; then echo 'Configuracao Codex invalida'; exit 3; fi; "+
+            "if [ \"$rc\" -eq 0 ]; then echo 'Codex login status: sessao disponivel'; exit 0; fi; "+
+            "if [ \"$rc\" -eq 1 ] && printf '%s\\n' \"$result\" | grep -qiE '^Not logged in[[:space:]]*
+        Process p=spawn("/usr/bin/python3","-u","/opt/agentdesk/gemini_login.py","--probe");
+        try{
+            Future<?> output=IO.submit(()->drain(p,"[Gemini login probe]"));
+            if(!p.waitFor(95,TimeUnit.SECONDS)){terminate(p);return false;}
+            output.get(5,TimeUnit.SECONDS);
+            return p.exitValue()==0;
+        }finally{if(p.isAlive())terminate(p);}
+    }
+    private void drain(Process p,String tag) {
+        try(BufferedReader in=new BufferedReader(new InputStreamReader(p.getInputStream(),StandardCharsets.UTF_8))){
+            String line;while((line=in.readLine())!=null)record(tag+" "+line);
+        }catch(IOException e){if(!closing)record(tag+" "+e);}
+    }
+    private boolean healthy() {
+        HttpURLConnection c=null;
+        try {
+            c=(HttpURLConnection)new java.net.URL("http://127.0.0.1:"+PORT+"/health").openConnection();
+            c.setConnectTimeout(1200);c.setReadTimeout(1200);c.setRequestProperty("Authorization","Bearer "+token);
+            if(c.getResponseCode()!=200)return false;
+            try(InputStream in=c.getInputStream()){ByteArrayOutputStream b=new ByteArrayOutputStream();byte[] buf=new byte[512];int n;while((n=in.read(buf))!=-1){if(b.size()+n>4096)return false;b.write(buf,0,n);}JSONObject j=new JSONObject(b.toString("UTF-8"));return j.optBoolean("ok")&&VERSION.equals(j.optString("version"));}
+        }catch(Exception e){return false;}finally{if(c!=null)c.disconnect();}
+    }
+    private void launch(){
+        try {
+            if(token==null||!token.matches("[a-f0-9]{64}"))throw new IOException("Token local invalido");
+            PowerManager pm=getSystemService(PowerManager.class);
+            wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AgentDesk:Engine");wake.acquire();
+            install();if(closing)return;setupWorkspace();
+            watchNetwork();
+            stage("starting","Verificando Antigravity integrada ao APK...");
+            try{installBundledAgy();}catch(Exception e){record("[Antigravity] Instalacao local falhou: "+e.getMessage());}
+            if(closing)return;
+            stage("starting","Verificando Python, Git, Node, Codex, Gemini e GitHub CLI...");
+            probe=spawn("/bin/sh","-c","set -e; python3 -c 'import subprocess; subprocess.check_call([\"/bin/true\"]); print(\"Python e subprocessos OK\")'; git --version; node --version; codex --version; gemini --version; gh --version; script --version");
+            final Process check=probe;Future<?> output=IO.submit(()->drain(check,"[preflight]"));
+            if(!check.waitFor(150,TimeUnit.SECONDS)){check.destroyForcibly();throw new IOException("Tempo limite na verificacao do runtime");}
+            output.get(10,TimeUnit.SECONDS);
+            if(check.exitValue()!=0)throw new IOException("Verificacao do ambiente falhou: codigo "+check.exitValue()+". Consulte o diagnostico.");
+            if(closing)return;
+            try{
+                if(!probeCodexLoginStatus())record("[Codex] Verificacao da configuracao de login falhou. Outros agentes continuam disponiveis.");
+            }catch(Exception e){record("[Codex] Falha na verificacao local: "+e.getClass().getSimpleName());}
+            if(closing)return;
+            stage("starting","Iniciando coordenador local...");
+            motor=spawn("/usr/bin/python3","-u","/opt/agentdesk/runner.py","--root","/opt/agentdesk/data","--token-file","/opt/agentdesk/token","--port",String.valueOf(PORT));
+            final Process active=motor;IO.execute(()->drain(active,"[motor]"));
+            long until=SystemClock.elapsedRealtime()+45000;
+            while(!closing&&active.isAlive()&&SystemClock.elapsedRealtime()<until){if(healthy()){stage("online","Motor ativo. Conecte suas contas.");break;}Thread.sleep(400);}
+            if(!"online".equals(phase))throw new IOException("Coordenador nao respondeu ao teste autenticado");
+            int code=active.waitFor();if(!closing)throw new IOException("Motor encerrado: codigo "+code);
+        }catch(Exception e){
+            if(!closing){stage("failed","Falha: "+e.getMessage());if(motor!=null)motor.destroyForcibly();if(probe!=null)probe.destroyForcibly();releaseWake();}
+        }
+    }
+    private void releaseWake(){PowerManager.WakeLock w=wake;if(w!=null&&w.isHeld())w.release();}
+    static boolean allowedAuthUrl(String s,String mode) {
+        try {
+            if(s==null||s.length()>8192||s.matches("(?s).*\\s.*"))return false;
+            Uri u=Uri.parse(s);String h=u.getHost(),p=u.getPath();
+            if(!"https".equals(u.getScheme())||h==null||p==null||u.getUserInfo()!=null||(u.getPort()!=-1&&u.getPort()!=443))return false;
+            switch(mode) {
+                case "codex": return h.equals("auth.openai.com")&&p.endsWith("/authorize")&&u.getQueryParameter("client_id")!=null&&u.getQueryParameter("state")!=null&&u.getQueryParameter("redirect_uri")!=null;
+                case "codex-device": return h.equals("auth.openai.com")&&p.equals("/codex/device");
+                case "github": return h.equals("github.com")&&(p.equals("/login/device")||p.equals("/login/oauth/authorize"));
+                case "agy": case "gemini": case "gemini-manual": return h.equals("accounts.google.com")&&p.contains("oauth")&&u.getQueryParameter("client_id")!=null&&u.getQueryParameter("redirect_uri")!=null;
+                default:return false;
+            }
+        }catch(Exception e){return false;}
+    }
+    private static String withoutAnsi(String s) {
+        return s.replaceAll("\\x1B\\][^\\x07]*(?:\\x07|\\x1B\\\\)","")
+                .replaceAll("\\x1B\\[[0-?]*[ -/]*[@-~]","")
+                .replaceAll("\\x1B[@-_]","");
+    }
+    static JSONObject authState(long cursor) {
+        synchronized(AUTH) {
+            try {
+                RuntimeService s=instance;
+                if(s!=null&&s.workspace!=null) {
+                    File request=new File(s.workspace,"browser.url");
+                    if(request.isFile()&&request.length()<8192){String u=new String(Files.readAllBytes(request.toPath()),StandardCharsets.UTF_8).trim();if(authActive&&!authStopping&&allowedAuthUrl(u,authMode))authUrl=u;}
+                }
+                byte[] bytes=transcript.toByteArray();
+                int start=(int)Math.max(0,Math.min(bytes.length,cursor-offset));
+                byte[] more=Arrays.copyOfRange(bytes,start,bytes.length);
+                return new JSONObject().put("session",session).put("active",authActive).put("provider",provider).put("message",authMessage).put("mode",authMode).put("completed",authCompleted).put("stopping",authStopping).put("needsCode",authActive&&!authStopping&&geminiCodeRequired).put("url",authActive&&!authStopping?authUrl:"")
+                    .put("offset",offset+bytes.length).put("data",android.util.Base64.encodeToString(more,android.util.Base64.NO_WRAP));
+            }catch(Exception e){return new JSONObject();}
+        }
+    }
+    private boolean geminiCredentialsSaved() {
+        try {
+            File dir=new File(workspace,"home/.gemini");
+            File creds=new File(dir,"oauth_creds.json"), settings=new File(dir,"settings.json");
+            if(!creds.isFile()||!settings.isFile()||creds.length()>1048576||settings.length()>1048576)return false;
+            JSONObject credential=new JSONObject(new String(Files.readAllBytes(creds.toPath()),StandardCharsets.UTF_8));
+            JSONObject config=new JSONObject(new String(Files.readAllBytes(settings.toPath()),StandardCharsets.UTF_8));
+            JSONObject security=config.optJSONObject("security");
+            JSONObject authConfig=security==null?null:security.optJSONObject("auth");
+            boolean stored=!credential.optString("refresh_token","").isEmpty()||!credential.optString("access_token","").isEmpty();
+            return stored&&authConfig!=null&&"oauth-personal".equals(authConfig.optString("selectedType"));
+        }catch(Exception ignored){return false;}
+    }
+    private static void terminate(Process p){
+        if(p==null)return;
+        try{
+            p.destroy();
+            if(!p.waitFor(3,TimeUnit.SECONDS)){p.destroyForcibly();p.waitFor(3,TimeUnit.SECONDS);}
+        }catch(Exception ignored){p.destroyForcibly();}
+    }
+    private void requestAuthStopLocked(String reason){
+        if(!authActive)return;
+        authStopping=true;geminiCodeRequired=false;authUrl="";authMessage=reason;
+        Process p=auth;
+        if(p!=null)IO.execute(()->terminate(p));
+    }
+    void login(String name) {
+        if(!"online".equals(phase)){authMessage="Inicie o motor primeiro.";return;}
+        final String command;
+        switch(name){
+            case "agy-install":command=null;break; // local repair from signed APK
+            case "agy":command="cd /opt/agentdesk/auth-work && /usr/local/bin/agy acp --login";break;
+            case "codex":command="codex login";break;
+            case "codex-device":command="codex login --device-auth";break;
+            case "github":command="gh auth login --hostname github.com --git-protocol https --web && gh auth setup-git";break;
+            case "gemini":command=null;break; // official CLI manual OAuth in private PTY
+            case "gemini-manual":command="cd /opt/agentdesk/auth-work && NO_BROWSER=true gemini --skip-trust";break;
+            default:return;
+        }
+        final long generation;
+        synchronized(AUTH) {
+            if(authActive){
+                if(name.equals(authMode)&&!authStopping)return;
+                pendingLogin=name;
+                requestAuthStopLocked("Encerrando autorizacao anterior para conectar a outra conta...");
+                return;
+            }
+            authActive=true;authStopping=false;authCompleted=false;geminiCodeRequired=false;manualReady=false;pendingLogin=null;authMode=name;
+            provider=name.startsWith("codex")?"codex":name.startsWith("gemini")?"gemini":name.startsWith("agy")?"agy":name;
+            authUrl="";authMessage="Preparando autorizacao oficial";transcript=new ByteArrayOutputStream();offset=0;
+            generation=++session;authStarted=SystemClock.elapsedRealtime();
+            new File(workspace,"browser.url").delete();new File(workspace,"browser.url.tmp").delete();
+            record("[auth] Inicio: "+name);
+        }
+        IO.execute(()->runAuth(generation,name,command));
+    }
+    private void runAuth(long generation,String name,String command){
+        Process child=null;
+        String outcome="Autorizacao nao concluida.";
+        boolean confirmed=false;
+        try {
+            if("agy-install".equals(name)){
+                synchronized(AUTH){if(generation!=session||authStopping)return;authMessage="Verificando e extraindo Antigravity do APK...";}
+                installBundledAgy();
+                if(!probeAgy())throw new IOException("Falha ao executar Antigravity instalada.");
+                outcome="Antigravity instalada. Toque em Entrar para conectar sua conta Google.";
+                return;
+            }
+            if(name.startsWith("codex")){
+                // Repair a missing directory even if the engine was already
+                // running; this does not overwrite existing credentials.
+                prepareAccountHome(new File(workspace,"home"));
+            }
+            refreshGuestDns();
+            child=command==null?spawn("/usr/bin/python3","-u","/opt/agentdesk/gemini_login.py"):
+                spawn("/usr/bin/script","-qefc","stty cols 52 rows 20; "+command,"/dev/null");
+            synchronized(AUTH){
+                if(closing||generation!=session||authStopping){final Process old=child;IO.execute(()->terminate(old));return;}
+                auth=child;authMessage="agy-install".equals(name)?"Baixando e verificando o agente oficial do Google...":"Aguardando autorizacao oficial. Abra o navegador quando o link estiver disponivel.";
+            }
+            final Process active=child;
+            // The process and its authorization link have a bounded lifetime.
+            // For manual Gemini login, close the chat once credentials and the
+            // selected method are present; do not treat the chat prompt alone as success.
+            IO.execute(()->{
+                long until=SystemClock.elapsedRealtime()+360000;
+                while(active.isAlive()&&!closing&&SystemClock.elapsedRealtime()<until){
+                    try{Thread.sleep(600);}catch(InterruptedException e){return;}
+                    synchronized(AUTH){
+                        if(generation!=session||authStopping)return;
+                        if("gemini-manual".equals(name)&&manualReady&&geminiCredentialsSaved()){
+                            authMessage="Credencial Google salva. Finalizando sessao de login...";
+                            try{active.getOutputStream().write("/quit\r".getBytes(StandardCharsets.UTF_8));active.getOutputStream().flush();}catch(IOException ignored){}
+                            final Process p=active;
+                            IO.execute(()->{try{if(!p.waitFor(5,TimeUnit.SECONDS))terminate(p);}catch(Exception ignored){terminate(p);}});
+                            return;
+                        }
+                    }
+                }
+                synchronized(AUTH){if(generation==session&&authActive&&active.isAlive())requestAuthStopLocked("Tempo limite da autorizacao. Tente novamente.");}
+            });
+            if("gemini".equals(name)){
+                try(BufferedReader in=new BufferedReader(new InputStreamReader(child.getInputStream(),StandardCharsets.UTF_8))){
+                    String line;
+                    while((line=in.readLine())!=null){
+                        synchronized(AUTH){
+                            if(generation!=session)break;
+                            if(authStopping)continue;
+                            if(allowedAuthUrl(line,name)){
+                                authUrl=line;geminiCodeRequired=false;
+                                authMessage="Abra a autorizacao Google no navegador.";
+                            }else if(line.equals("AGENTDESK_CODE_REQUIRED")){
+                                geminiCodeRequired=true;
+                                authMessage="Cole o codigo de verificacao mostrado pelo Google no campo abaixo.";
+                            }else if(line.equals("AGENTDESK_CODE_SENT")){
+                                geminiCodeRequired=false;authUrl="";
+                                authMessage="Validando o codigo com o Google...";
+                            }else if(line.equals("AGENTDESK_AUTH_OK")){
+                                confirmed=true;geminiCodeRequired=false;authUrl="";
+                                authMessage="Credencial Google salva. Finalizando...";
+                            }else if(line.length()<1000){
+                                byte[] bytes=(line+"\r\n").getBytes(StandardCharsets.UTF_8);
+                                if(transcript.size()+bytes.length<32000)transcript.write(bytes,0,bytes.length);
+                            }
+                        }
+                    }
+                }
+            }else try(InputStream in=child.getInputStream()){
+                byte[] buf=new byte[4096];int n;
+                while((n=in.read(buf))!=-1){
+                    synchronized(AUTH){
+                        if(generation!=session)break;
+                        if(authStopping)continue;
+                        transcript.write(buf,0,n);
+                        if(transcript.size()>256000){byte[] old=transcript.toByteArray();int cut=old.length-180000;offset+=cut;transcript.reset();transcript.write(old,cut,old.length-cut);}
+                        byte[] all=transcript.toByteArray();
+                        String tail=new String(all,Math.max(0,all.length-12000),Math.min(12000,all.length),StandardCharsets.UTF_8);
+                        String plain=withoutAnsi(tail);
+                        if(name.startsWith("gemini")&&(plain.contains("Type your message")||plain.contains("Authentication succeeded")))manualReady=true;
+                        Matcher matcher=URL.matcher(plain);
+                        while(matcher.find()){
+                            String u=matcher.group().replaceAll("[).,]+$","");
+                            if(matcher.end()<plain.length()&&allowedAuthUrl(u,name))authUrl=u;
+                        }
+                        if("gemini".equals(name)&&plain.contains("AGENTDESK_AUTH_OK")){
+                            confirmed=true;authUrl="";authMessage="Autorizacao Google confirmada. Finalizando...";
+                        }
+                    }
+                }
+            }
+            if(!child.waitFor(10,TimeUnit.SECONDS))terminate(child);
+            int code=child.exitValue();
+            synchronized(AUTH){if(generation==session&&!authStopping&&code==0)authCompleted=true;}
+            if(name.startsWith("gemini")){
+                boolean saved=geminiCredentialsSaved();
+                if(saved&&("gemini".equals(name)?confirmed&&code==0:manualReady||code==0))outcome="Credencial Google salva. A conta sera atualizada automaticamente.";
+                else outcome="Login Google nao confirmado (codigo "+code+"). Tente novamente ou use a alternativa manual.";
+                record("[auth] "+name+" terminou: codigo "+code+", credencial="+saved+", confirmacao CLI="+confirmed);
+            }else if("agy".equals(name)){
+                outcome=code==0?"Autorizacao encerrada. Verificando se a sessao foi realmente salva...":"Autorizacao Google nao concluida (codigo "+code+").";
+                record("[auth] agy encerrou: codigo "+code+"; verificacao independente necessaria.");
+            }else{
+                outcome="agy-install".equals(name)?(code==0?"Antigravity instalada. Toque em Entrar para conectar a conta Google.":"Instalacao nao concluida (codigo "+code+"). Consulte a saida."):(code==0?"Autorizacao concluida. Atualizando conta...":"Autorizacao nao concluida (codigo "+code+"). Tente novamente.");
+                record("[auth] "+name+" terminou: codigo "+code);
+            }
+        }catch(Exception e){
+            outcome="agy-install".equals(name)?"Instalacao local falhou. Consulte o diagnostico do motor.":"Falha na autorizacao. Tente novamente.";
+            record("[auth] Falha "+name+": "+e.getClass().getSimpleName()+("agy-install".equals(name)?" — "+e.getMessage():""));
+        }finally{
+            if(child!=null&&child.isAlive())terminate(child);
+            String next=null;
+            synchronized(AUTH){
+                if(generation==session){
+                    if(!authStopping)authMessage=outcome;
+                    else if(pendingLogin==null)authMessage="Autorizacao encerrada.";
+                    authActive=false;authStopping=false;geminiCodeRequired=false;auth=null;authUrl="";
+                    new File(workspace,"browser.url").delete();new File(workspace,"browser.url.tmp").delete();
+                    next=pendingLogin;pendingLogin=null;
+                }
+            }
+            if(next!=null&&!closing)login(next);
+        }
+    }
+    boolean submitGeminiCode(long generation,String code){
+        if(code==null||!code.matches("[A-Za-z0-9._~+/%=-]{1,4096}"))return false;
+        synchronized(AUTH){
+            Process p=auth;
+            if(generation!=session||!authActive||authStopping||!"gemini".equals(authMode)||!geminiCodeRequired||p==null||!p.isAlive())return false;
+            geminiCodeRequired=false;
+            authUrl="";
+            authMessage="Enviando codigo a sessao oficial...";
+            IO.execute(()->{
+                try{synchronized(p){p.getOutputStream().write((code+"\n").getBytes(StandardCharsets.US_ASCII));p.getOutputStream().flush();}}
+                catch(IOException e){synchronized(AUTH){if(generation==session&&authActive&&!authStopping){authMessage="Nao foi possivel enviar o codigo. Reinicie a autorizacao.";requestAuthStopLocked(authMessage);}}}
+            });
+            return true;
+        }
+    }
+    void input(byte[] data) {
+        Process p=auth;
+        if(p==null||!authActive||authStopping||"gemini".equals(authMode)||data.length>8192)return;
+        IO.execute(()->{try{synchronized(p){p.getOutputStream().write(data);p.getOutputStream().flush();}}catch(IOException ignored){}});
+    }
+    void stopAuth(){synchronized(AUTH){pendingLogin=null;requestAuthStopLocked("Encerrando autorizacao...");}}
+    @Override public void onDestroy(){
+        closing=true;if(networkCallback!=null){try{getSystemService(ConnectivityManager.class).unregisterNetworkCallback(networkCallback);}catch(Exception ignored){}networkCallback=null;}synchronized(AUTH){pendingLogin=null;authStopping=true;session++;authUrl="";}if(auth!=null)auth.destroyForcibly();if(probe!=null)probe.destroyForcibly();if(motor!=null)motor.destroyForcibly();releaseWake();
+        phase="idle";message="Motor parado.";synchronized(AUTH){authActive=false;authStopping=false;authCompleted=false;geminiCodeRequired=false;auth=null;}instance=null;super.onDestroy();
+    }
+}
+; then echo 'Codex login status: pronto para autenticar'; exit 0; fi; "+
+            "echo \"Codex login status falhou (codigo $rc)\"; exit 4");
+        try{
+            Future<?> output=IO.submit(()->drain(p,"[Codex auth preflight]"));
+            if(!p.waitFor(35,TimeUnit.SECONDS)){terminate(p);return false;}
+            output.get(5,TimeUnit.SECONDS);
+            return p.exitValue()==0;
+        }finally{if(p.isAlive())terminate(p);}
     }
     boolean probeGeminiLogin() throws Exception {
         Process p=spawn("/usr/bin/python3","-u","/opt/agentdesk/gemini_login.py","--probe");
