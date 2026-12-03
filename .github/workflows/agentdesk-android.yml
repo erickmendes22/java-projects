@@ -102,7 +102,7 @@ jobs:
   apk:
     name: Build and verify APK (${{ matrix.abi }})
     needs: [runtime, antigravity]
-    if: ${{ !cancelled() && !((inputs.unsigned_run_id != '' && github.event_name == 'workflow_dispatch') || (github.event_name == 'push' && github.event.head_commit.message == 'Configure automatic development signing and reuse completed APK compilation')) && (needs.antigravity.result == 'success' || needs.antigravity.result == 'skipped') && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
+    if: ${{ !cancelled() && !(inputs.unsigned_run_id != '' && github.event_name == 'workflow_dispatch') && (needs.antigravity.result == 'success' || needs.antigravity.result == 'skipped') && (needs.runtime.result == 'success' || needs.runtime.result == 'skipped') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     strategy:
@@ -216,9 +216,10 @@ jobs:
           unzip -l "$APK" | grep "assets/task_features.py"
           unzip -l "$APK" | grep "assets/gemini_login.py"
           unzip -l "$APK" | grep "assets/account_status.py"
+          unzip -l "$APK" | grep "assets/task_launch_probe.py"
           unzip -l "$APK" | grep "assets/agy-${{ matrix.abi }}.bin"
           unzip -l "$APK" | grep "assets/agy-${{ matrix.abi }}.sha256"
-          cp "$APK" AgentDesk-0.3.4-${{ matrix.abi }}.apk
+          cp "$APK" AgentDesk-0.3.5-${{ matrix.abi }}.apk
       - name: Compile Android runtime smoke test
         if: matrix.abi == 'x86_64'
         working-directory: AgentDesk
@@ -240,10 +241,10 @@ jobs:
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim -partition-size 8192
           disable-animations: true
           script: |
-            adb install -r AgentDesk-0.3.4-x86_64.apk
+            adb install -r AgentDesk-0.3.5-x86_64.apk
             adb install -r AgentDesk/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk
             adb shell am instrument -w -r -e class com.agentdesk.mobile.RuntimeSmokeTest com.agentdesk.mobile.test/androidx.test.runner.AndroidJUnitRunner | tee android-runtime-test.txt
-            grep -q 'OK (3 tests)' android-runtime-test.txt
+            grep -q 'OK (4 tests)' android-runtime-test.txt
       - name: Retain unsigned release candidate for permanent signing
         run: |
           APK=AgentDesk/app/build/outputs/apk/release/app-release-unsigned.apk
@@ -251,10 +252,10 @@ jobs:
           unzip -l "$APK" | grep "assets/runtime-${{ matrix.abi }}.zip"
           unzip -l "$APK" | grep "assets/agy-${{ matrix.abi }}.bin"
           mkdir -p unsigned
-          cp "$APK" unsigned/AgentDesk-0.3.4-${{ matrix.abi }}-unsigned.apk
+          cp "$APK" unsigned/AgentDesk-0.3.5-${{ matrix.abi }}-unsigned.apk
       - uses: actions/upload-artifact@v4
         with:
-          name: unsigned-0.3.4-${{ matrix.abi }}
+          name: unsigned-0.3.5-${{ matrix.abi }}
           path: unsigned/
           compression-level: 0
           if-no-files-found: error
@@ -263,7 +264,7 @@ jobs:
   sign:
     name: Sign APKs with stable identity
     needs: apk
-    if: ${{ !cancelled() && (needs.apk.result == 'success' || (needs.apk.result == 'skipped' && ((inputs.unsigned_run_id != '' && github.event_name == 'workflow_dispatch') || (github.event_name == 'push' && github.event.head_commit.message == 'Configure automatic development signing and reuse completed APK compilation')))) }}
+    if: ${{ !cancelled() && (needs.apk.result == 'success' || (needs.apk.result == 'skipped' && (inputs.unsigned_run_id != '' && github.event_name == 'workflow_dispatch'))) }}
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -273,7 +274,7 @@ jobs:
       group: agentdesk-signing-identity-v1
       cancel-in-progress: false
     env:
-      SOURCE_RUN_ID: ${{ inputs.unsigned_run_id || ((github.event_name == 'push' && github.event.head_commit.message == 'Configure automatic development signing and reuse completed APK compilation') && '47009064170') || github.run_id }}
+      SOURCE_RUN_ID: ${{ inputs.unsigned_run_id || github.run_id }}
       SIGNING_MODE: ${{ inputs.signing_mode || 'development' }}
       DEV_KEY: agentdesk-development-signing-v1
       DEV_TAG: agentdesk-development-signing-v1
@@ -358,7 +359,7 @@ jobs:
         run: |
           set -euo pipefail
           [[ "$SOURCE_RUN_ID" =~ ^[0-9]+$ ]]
-          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name unsigned-0.3.4-arm64 --dir unsigned/arm64
+          gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name unsigned-0.3.5-arm64 --dir unsigned/arm64
       - name: Sign and verify ARM64
         env:
           AGENTDESK_SIGNING_BUNDLE: ${{ secrets.AGENTDESK_SIGNING_BUNDLE }}
@@ -366,8 +367,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/arm64
-          input=unsigned/arm64/AgentDesk-0.3.4-arm64-unsigned.apk
-          output=dist/arm64/AgentDesk-0.3.4-arm64.apk
+          input=unsigned/arm64/AgentDesk-0.3.5-arm64-unsigned.apk
+          output=dist/arm64/AgentDesk-0.3.5-arm64.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           if [[ "$SIGNING_MODE" == release ]]; then
             python3 agentdesk-runtime/sign_apk.py --build-tools "$tools" --input "$input" --output "$output"
@@ -382,7 +383,7 @@ jobs:
           fi
       - uses: actions/upload-artifact@v4
         with:
-          name: AgentDesk-0.3.4-arm64-${{ env.SIGNING_MODE }}-APK
+          name: AgentDesk-0.3.5-arm64-${{ env.SIGNING_MODE }}-APK
           path: dist/arm64/
           compression-level: 0
           if-no-files-found: error
@@ -395,9 +396,9 @@ jobs:
         run: |
           set -euo pipefail
           for attempt in $(seq 1 30); do
-            present="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="unsigned-0.3.4-x86_64" and .expired==false) | .id')"
+            present="$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN_ID/artifacts?per_page=100" --jq '.artifacts[] | select(.name=="unsigned-0.3.5-x86_64" and .expired==false) | .id')"
             if [[ -n "$present" ]]; then
-              gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name unsigned-0.3.4-x86_64 --dir unsigned/x86_64
+              gh run download "$SOURCE_RUN_ID" --repo "$GITHUB_REPOSITORY" --name unsigned-0.3.5-x86_64 --dir unsigned/x86_64
               echo "ready=true" >> "$GITHUB_OUTPUT"
               exit 0
             fi
@@ -415,8 +416,8 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist/x86_64
-          input=unsigned/x86_64/AgentDesk-0.3.4-x86_64-unsigned.apk
-          output=dist/x86_64/AgentDesk-0.3.4-x86_64.apk
+          input=unsigned/x86_64/AgentDesk-0.3.5-x86_64-unsigned.apk
+          output=dist/x86_64/AgentDesk-0.3.5-x86_64.apk
           tools="$ANDROID_HOME/build-tools/35.0.0"
           if [[ "$SIGNING_MODE" == release ]]; then
             python3 agentdesk-runtime/sign_apk.py --build-tools "$tools" --input "$input" --output "$output"
@@ -432,7 +433,7 @@ jobs:
       - uses: actions/upload-artifact@v4
         if: steps.x86.outputs.ready == 'true'
         with:
-          name: AgentDesk-0.3.4-x86_64-${{ env.SIGNING_MODE }}-APK
+          name: AgentDesk-0.3.5-x86_64-${{ env.SIGNING_MODE }}-APK
           path: dist/x86_64/
           compression-level: 0
           if-no-files-found: error
