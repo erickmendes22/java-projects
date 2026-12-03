@@ -9,11 +9,11 @@ shutil.copy2(src/"test_account_status.py",root/"tests/test_account_status.py")
 p=root/"app/build.gradle"
 s=p.read_text()
 assert "versionCode 6" in s and "versionName '0.3.1'" in s
-p.write_text(s.replace("versionCode 6","versionCode 8").replace("versionName '0.3.1'","versionName '0.3.3'"))
+p.write_text(s.replace("versionCode 6","versionCode 9").replace("versionName '0.3.1'","versionName '0.3.4'"))
 p=assets/"runner.py"
 s=p.read_text()
 assert '"version": "0.3.1"' in s
-s=s.replace('"version": "0.3.1"','"version": "0.3.3"')
+s=s.replace('"version": "0.3.1"','"version": "0.3.4"')
 s=s.replace("Instale o agente oficial para usar contas Google pessoais.","Antigravity integrada indisponivel. Use Reparar e consulte o diagnostico.")
 # Account state is never inferred from the version or successful login exit.
 assert "def accounts():" in s
@@ -68,4 +68,4 @@ rep("if(authWasActive&&!a.active&&online){$('auth-response').value='';loadAccoun
 """)
 rep("Siga a autorização Google da CLI. Se o navegador exibir um código, cole somente esse código no campo de resposta.","Siga a autorização oficial no navegador. Quando a CLI terminar, o aplicativo verificará a sessão em um novo processo. Se o navegador solicitar um código, cole-o apenas enquanto a autorização estiver ativa.")
 p.write_text(s)
-print("Integrated account verification patch 0.3.3 applied.")
+print("Integrated account verification patch 0.3.4 applied.")
