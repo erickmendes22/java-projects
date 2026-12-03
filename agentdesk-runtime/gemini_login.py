@@ -57,12 +57,22 @@ def configure_google(home):
     if not isinstance(auth,dict):raise ValueError("Configuracao Gemini invalida.")
     if auth.get("selectedType")=="oauth-personal":return
     auth["selectedType"]="oauth-personal"
-    fd,tmp=tempfile.mkstemp(prefix=".agentdesk-auth-",dir=d)
+    payload=json.dumps(data,indent=2)+"\n"
+    # A clean Android install does not need a rename syscall. The PRoot
+    # guest reported ENOSYS during settings creation in the previous probe.
+    # Exclusive creation avoids replacing an existing user's configuration.
     try:
-        with os.fdopen(fd,"w") as f:json.dump(data,f,indent=2);f.write("\n")
+        with p.open("x",encoding="utf-8") as f:f.write(payload)
+        return
+    except FileExistsError:
+        pass
+    # Existing settings must never be truncated if atomic replacement fails.
+    tmp=d/(".agentdesk-auth-"+str(os.getpid())+"-"+str(time.monotonic_ns()))
+    try:
+        with tmp.open("x",encoding="utf-8") as f:f.write(payload)
         os.replace(tmp,p)
     finally:
-        if os.path.exists(tmp):os.unlink(tmp)
+        if tmp.exists():tmp.unlink()
 
 def stamp(home):
     try:
