@@ -23,6 +23,7 @@ public class MainActivity extends Activity {
     private static volatile String importStatus="";
     private AttachmentStore attachments;
     private WebView view;
+    private AlertDialog jsConfirmation;
     private String token;
     private static final String LOCAL="http://127.0.0.1:"+RuntimeService.PORT;
     private static final String ROOT="file:///android_asset/index.html";
@@ -43,8 +44,33 @@ public class MainActivity extends Activity {
         view.setWebViewClient(new WebViewClient(){
             @Override public boolean shouldOverrideUrlLoading(WebView v,WebResourceRequest req){return true;}
         });
+        // Without a WebChromeClient, confirm() always returns false in WebView.
+        // Only the bundled page can request confirmations; never auto-approve.
+        view.setWebChromeClient(new WebChromeClient(){
+            @Override public boolean onJsConfirm(WebView v,String url,String message,JsResult result){
+                if(v!=view||!ROOT.equals(url)||isFinishing()||isDestroyed()||jsConfirmation!=null){
+                    result.cancel();return true;
+                }
+                final java.util.concurrent.atomic.AtomicBoolean answered=new java.util.concurrent.atomic.AtomicBoolean();
+                AlertDialog dialog=new AlertDialog.Builder(MainActivity.this)
+                    .setTitle("Confirmar ação")
+                    .setMessage(message)
+                    .setPositiveButton("Confirmar",(d,w)->{if(answered.compareAndSet(false,true))result.confirm();})
+                    .setNegativeButton("Cancelar",(d,w)->{if(answered.compareAndSet(false,true))result.cancel();})
+                    .create();
+                jsConfirmation=dialog;
+                dialog.setOnDismissListener(d->{
+                    if(jsConfirmation==dialog)jsConfirmation=null;
+                    if(answered.compareAndSet(false,true))result.cancel();
+                });
+                try{dialog.show();}
+                catch(RuntimeException ex){jsConfirmation=null;if(answered.compareAndSet(false,true))result.cancel();}
+                return true;
+            }
+        });
         view.addJavascriptInterface(new Bridge(),"NativeDesk");setContentView(view);view.loadUrl(ROOT);
     }
+    AlertDialog currentConfirmation(){return jsConfirmation;}
     void startRuntime(){RuntimeService.requestStart(this);}
     private void notifyText(String s){Toast.makeText(this,s,Toast.LENGTH_LONG).show();}
     private void openUrl(String url){
@@ -69,7 +95,8 @@ public class MainActivity extends Activity {
                     c.setConnectTimeout(1800);c.setReadTimeout(100000);c.setRequestMethod(method);c.setRequestProperty("Authorization","Bearer "+token);
                     if(method.equals("POST")){c.setDoOutput(true);c.setRequestProperty("Content-Type","application/json");byte[] bytes=body.getBytes(StandardCharsets.UTF_8);c.setFixedLengthStreamingMode(bytes.length);try(OutputStream out=c.getOutputStream()){out.write(bytes);}}
                     int status=c.getResponseCode();try(InputStream in=status>=200&&status<300?c.getInputStream():c.getErrorStream()){resolve(id,status>=200&&status<300,new String(read(in,4000000),StandardCharsets.UTF_8));}
-                }catch(Exception e){resolve(id,false,"Motor indisponivel: "+RuntimeService.message);}
+                }catch(java.net.SocketTimeoutException e){resolve(id,false,"Tempo limite aguardando o motor. Consulte Atividade antes de repetir a tarefa.");}
+                catch(Exception e){resolve(id,false,"Falha de comunicacao ("+e.getClass().getSimpleName()+"): "+RuntimeService.message);}
                 finally{if(c!=null)c.disconnect();}
             });
         }
@@ -143,5 +170,5 @@ public class MainActivity extends Activity {
             }catch(Exception e){notifyText("Falha ao salvar diagnostico.");}
         }
     }
-    @Override protected void onDestroy(){network.shutdownNow();if(view!=null){view.removeJavascriptInterface("NativeDesk");view.destroy();view=null;}super.onDestroy();}
+    @Override protected void onDestroy(){if(jsConfirmation!=null){jsConfirmation.dismiss();jsConfirmation=null;}network.shutdownNow();if(view!=null){view.removeJavascriptInterface("NativeDesk");view.destroy();view=null;}super.onDestroy();}
 }
