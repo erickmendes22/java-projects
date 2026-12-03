@@ -18,7 +18,7 @@ import java.util.zip.*;
 
 public final class RuntimeService extends Service {
     static final int PORT = 18765;
-    static final String VERSION = "0.3.4";
+    static final String VERSION = "0.3.5";
     private static final int NOTIFICATION = 202;
     private static final Object LOCK = new Object();
     private static final ExecutorService IO = Executors.newCachedThreadPool();
@@ -192,7 +192,7 @@ public final class RuntimeService extends Service {
         prepareAccountHome(new File(workspace,"home"));
         mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
         mkdir(new File(root,"rootfs/opt/agentdesk"));mkdir(new File(root,"rootfs/root"));mkdir(new File(root,"rootfs/tmp"));
-        for(String name:new String[]{"runner.py","auth_bridge.py","task_features.py","gemini_login.py","account_status.py"}){
+        for(String name:new String[]{"runner.py","auth_bridge.py","task_features.py","gemini_login.py","account_status.py","task_launch_probe.py"}){
             File destination=new File(workspace,name);
             try(InputStream in=getAssets().open(name);FileOutputStream out=new FileOutputStream(destination)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
         }
@@ -363,6 +363,15 @@ public final class RuntimeService extends Service {
         try{
             Future<?> output=IO.submit(()->drain(p,"[Codex auth preflight]"));
             if(!p.waitFor(35,TimeUnit.SECONDS)){terminate(p);return false;}
+            output.get(5,TimeUnit.SECONDS);
+            return p.exitValue()==0;
+        }finally{if(p.isAlive())terminate(p);}
+    }
+    boolean probeTaskLaunch() throws Exception {
+        Process p=spawn("/usr/bin/python3","-u","/opt/agentdesk/task_launch_probe.py");
+        try{
+            Future<?> output=IO.submit(()->drain(p,"[Task launch probe]"));
+            if(!p.waitFor(100,TimeUnit.SECONDS)){terminate(p);return false;}
             output.get(5,TimeUnit.SECONDS);
             return p.exitValue()==0;
         }finally{if(p.isAlive())terminate(p);}
