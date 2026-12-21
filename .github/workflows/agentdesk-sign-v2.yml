@@ -1,0 +1,117 @@
+name: AgentDesk 0.4.0 sign-only v2 and encrypted owner backup
+on:
+  push:
+    branches: [agentdesk-android-build]
+    paths: ['.github/workflows/agentdesk-sign-v2.yml']
+permissions:
+  contents: write
+  actions: read
+jobs:
+  sign:
+    name: Sign existing 0.4.0 ARM64 and verify
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    concurrency:
+      group: agentdesk-signing-identity-v2
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+      - uses: actions/download-artifact@v4
+        with:
+          name: unsigned-0.4.0-arm64
+          run-id: 50905560559
+          github-token: ${{ github.token }}
+          path: unsigned
+      - name: Generate private identity, encrypt owner backup, sign APK
+        shell: bash
+        run: |
+          set -euo pipefail
+          umask 077
+          tag=agentdesk-development-signing-v2
+          test -z "$(git ls-remote --refs origin "refs/tags/$tag")"
+          tools="${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools/35.0.0"
+          if [[ ! -x "$tools/apksigner" || ! -x "$tools/zipalign" ]]; then
+            manager="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -n 1)"
+            "$manager" 'build-tools;35.0.0'
+          fi
+          input=unsigned/AgentDesk-0.4.0-arm64-unsigned.apk
+          test -s "$input"
+          private="$(mktemp -d)"
+          trap 'rm -rf "$private"' EXIT
+          export KEY_PASS="$(openssl rand -hex 24)"
+          echo "::add-mask::$KEY_PASS"
+          key="$private/AgentDesk-signing-v2.p12"
+          keytool -genkeypair -keystore "$key" -storetype PKCS12 -storepass:env KEY_PASS -keypass:env KEY_PASS -alias agentdesk -keyalg RSA -keysize 3072 -validity 10000 -dname 'CN=AgentDesk Development v2,O=AgentDesk,C=BR'
+          fingerprint="$(keytool -exportcert -keystore "$key" -storepass:env KEY_PASS -alias agentdesk | sha256sum | cut -d ' ' -f 1)"
+          [[ "$fingerprint" =~ ^[a-f0-9]{64}$ ]]
+          printf 'AgentDesk development signing v2\nAlias: agentdesk\nPassword: %s\nCertificate SHA-256: %s\nKeep this backup private.\n' "$KEY_PASS" "$fingerprint" > "$private/README.txt"
+          (cd "$private" && zip -q owner-backup.zip AgentDesk-signing-v2.p12 README.txt)
+          cat > "$private/recipient.pem" <<'CERTIFICATE'
+          -----BEGIN CERTIFICATE-----
+          MIIEOTCCAqGgAwIBAgIUEzuN1mkyCUb6DiWvQnp1mfsxvewwDQYJKoZIhvcNAQEL
+          BQAwLDEqMCgGA1UEAwwhQWdlbnREZXNrIGtleSB0cmFuc2ZlciAyMDI2LTEyLTIx
+          MB4XDTI2MTIyMTIyMTkwMFoXDTI2MTIyODIyMTkwMFowLDEqMCgGA1UEAwwhQWdl
+          bnREZXNrIGtleSB0cmFuc2ZlciAyMDI2LTEyLTIxMIIBojANBgkqhkiG9w0BAQEF
+          AAOCAY8AMIIBigKCAYEA4Z+IYWxPVzDFivM0issB1WFlS39p7/AL4OBzeHzgA/LN
+          nAMdmYz1FYxH/iKclT/6mepjYQfDD4w9+xER5REViSYpeBE8WxBlNjtlAw1HAHtx
+          CU+U+QlACsjR+XJELM6Uh3sKAIGA693xQ28cAXY1etmW51kbzkGH5aYphxkfxfRf
+          F6QamE+2bxfSSILj/LqM2a17zcXWadR+EUqJ7EnK5bU7Z9DHRoCT8XS25x/ALakS
+          NTARbahVxdfOUj5Lc3ms8UeYRLaXXKtu1TLkvhKT0QOcntmjZ25vCe4cgwNAXkdq
+          F+HcFi06mqMQjzVUaUQbd1OxQEiBMvi5uXVm7Ws/iB0JGFptmv9OcHG7a4odzb+e
+          qEv3fFqyZG9TH6UbzsLZe7Zy9kNTfJcF2KCSrwpgZ5gZeRsZAm/vz8+AzFdbA8hA
+          n+xACPwF0UtD/BS/uzXl66LXLNpj5aFxTEZJisEcvA9H0OW4+6pAya17lYejMG5h
+          tP+Ak+K4sIa9CnMhmx7jAgMBAAGjUzBRMB0GA1UdDgQWBBQeCYduuu+UMaxmhZBb
+          CRE15dKruTAfBgNVHSMEGDAWgBQeCYduuu+UMaxmhZBbCRE15dKruTAPBgNVHRMB
+          Af8EBTADAQH/MA0GCSqGSIb3DQEBCwUAA4IBgQA3k8VJ8Rv8DYXMyIK2EU7waH8Q
+          v9c3/8HUGttv625Kn7yisDEqOLmQ57KJMmLuKkoiJ5K1OeUlmWjkXOMpAbS++eyf
+          uc78lHsPeCb75EUK6MJKCTreBezpTZ/rj7LX4HVAVfh842sMHGGLGdnifS+yuekb
+          lu8EeyZUEmoJwc2SAWzFifriXS8BpCAPGNywF6WUV+KSgV/0NdBDYRcKUvkQNgjk
+          Q7FIhsaiBFQp76Bo/kUH8cCXfEkPSLYKZCTALM11v6mDCHeplBk0bBN7KUGyaUOA
+          bqEYzv0jr0OK/nns6ct4tp8idf5/5hOOnAspZdj6phoShctKaOV8JW69zDk6BWwY
+          3kqkROrf53/vT+95ecUdVVOr0+WaDeY5UN/K4/hG2Shg7I2wNxVK5vthTWvrFWC9
+          U3STn1tAZ7XoBuWwRFaF9oONa1Vzea9jFmJ3dwqdREnWOapSWPLEKVvqBfs/DGOR
+          wxnlA0Lh7Hs/rGpX0kuudEGe95u+mPZOU+zJdso=
+          -----END CERTIFICATE-----
+          CERTIFICATE
+          mkdir -p backup dist
+          openssl cms -encrypt -binary -aes256 -outform DER -in "$private/owner-backup.zip" -out backup/AgentDesk-signing-v2.enc "$private/recipient.pem"
+          echo "ENCRYPTED_OWNER_BACKUP_BEGIN"
+          base64 -w0 backup/AgentDesk-signing-v2.enc
+          echo
+          echo "ENCRYPTED_OWNER_BACKUP_END"
+          "$tools/zipalign" -P 16 -f 4 "$input" "$RUNNER_TEMP/arm64-aligned.apk"
+          output=dist/AgentDesk-0.4.0-arm64-signed.apk
+          "$tools/apksigner" sign --ks "$key" --ks-key-alias agentdesk --ks-pass env:KEY_PASS --key-pass env:KEY_PASS --out "$output" "$RUNNER_TEMP/arm64-aligned.apk"
+          cert="$("$tools/apksigner" verify --verbose --print-certs "$output")"
+          printf '%s\n' "$cert"
+          actual="$(printf '%s\n' "$cert" | sed -n 's/^Signer #1 certificate SHA-256 digest: //p')"
+          [[ "$actual" == "$fingerprint" ]]
+          "$tools/zipalign" -c -P 16 4 "$output"
+          sha256sum "$output" | tee dist/AgentDesk-0.4.0-arm64-signed.apk.sha256
+          printf '%s\n' "$fingerprint" > backup/certificate-sha256.txt
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgentDesk-0.4.0-arm64-signed
+          path: dist/
+          compression-level: 0
+          if-no-files-found: error
+          retention-days: 30
+      - uses: actions/upload-artifact@v4
+        with:
+          name: AgentDesk-v2-encrypted-owner-backup
+          path: backup/
+          if-no-files-found: error
+          retention-days: 7
+      - name: Record new public certificate pin without changing v1
+        shell: bash
+        run: |
+          set -euo pipefail
+          tag=agentdesk-development-signing-v2
+          fingerprint="$(cat backup/certificate-sha256.txt)"
+          [[ "$fingerprint" =~ ^[a-f0-9]{64}$ ]]
+          git -c user.name='github-actions[bot]' -c user.email='41898282+github-actions[bot]@users.noreply.github.com' tag -a "$tag" "$GITHUB_SHA" -m "$fingerprint"
+          git push origin "refs/tags/$tag"
