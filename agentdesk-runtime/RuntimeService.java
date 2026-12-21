@@ -18,7 +18,7 @@ import java.util.zip.*;
 
 public final class RuntimeService extends Service {
     static final int PORT = 18765;
-    static final String VERSION = "0.3.5";
+    static final String VERSION = "0.4.0";
     private static final int NOTIFICATION = 202;
     private static final Object LOCK = new Object();
     private static final ExecutorService IO = Executors.newCachedThreadPool();
@@ -29,6 +29,8 @@ public final class RuntimeService extends Service {
     private static final int LIMIT = 42000;
     private volatile Process motor, probe, auth;
     private volatile boolean closing;
+    private volatile boolean labStarted;
+    private int restartAttempts;
     private File base, workspace, root;
     private String token;
     private PowerManager.WakeLock wake;
@@ -96,11 +98,11 @@ public final class RuntimeService extends Service {
     @Override public int onStartCommand(Intent intent,int flags,int id) {
         if(intent!=null && "stop".equals(intent.getAction())) {stopSelf();return START_NOT_STICKY;}
         synchronized(LOCK) {
-            if("preparing".equals(phase)||"starting".equals(phase)||"online".equals(phase)) return START_NOT_STICKY;
+            if("preparing".equals(phase)||"starting".equals(phase)||"online".equals(phase)) return START_STICKY;
             diagnostic=""; phase="preparing"; message="Verificando ambiente Linux...";
         }
         IO.execute(this::launch);
-        return START_NOT_STICKY;
+        return START_STICKY;
     }
     @Override public IBinder onBind(Intent i){return null;}
     private static void mkdir(File f) throws IOException {
@@ -123,8 +125,8 @@ public final class RuntimeService extends Service {
         return file;
     }
     private void install() throws Exception {
-        if(new File(root,"ready").isFile()) return;
-        if(base.getUsableSpace()<1700L*1024*1024)throw new IOException("Espaco insuficiente. Libere pelo menos 1,7 GB.");
+        if(new File(root,"ready").isFile() && VERSION.equals(new String(Files.readAllBytes(new File(root,"ready").toPath()),StandardCharsets.UTF_8).trim())) return;
+        if(base.getUsableSpace()<3500L*1024*1024)throw new IOException("Espaco insuficiente. Libere pelo menos 3,5 GB.");
         File stageDir=new File(base,"linux-v2-staging");
         delete(stageDir); mkdir(stageDir);
         stage("preparing","Extraindo Linux, Git e agentes do APK...");
@@ -172,8 +174,12 @@ public final class RuntimeService extends Service {
         }
         if(!new File(stageDir,"host/proot").isFile()||!new File(stageDir,"host/loader").isFile()||!new File(stageDir,"rootfs/usr/bin/python3").exists())throw new IOException("Runtime incompleto");
         write(new File(stageDir,"ready"),VERSION);
-        delete(root);
-        if(!stageDir.renameTo(root))throw new IOException("Falha ao ativar runtime");
+        File backup=new File(base,"linux-v2-backup");
+        if(!root.exists()&&backup.exists()&&!backup.renameTo(root))throw new IOException("Falha ao recuperar runtime anterior");
+        delete(backup);
+        if(root.exists()&&!root.renameTo(backup))throw new IOException("Falha ao preservar runtime anterior");
+        if(!stageDir.renameTo(root)){if(backup.exists())backup.renameTo(root);throw new IOException("Falha ao ativar runtime");}
+        delete(backup);
         record("Runtime extraido: "+count+" arquivos. ABI "+abi);
     }
     static void prepareAccountHome(File home) throws Exception {
@@ -192,10 +198,13 @@ public final class RuntimeService extends Service {
         prepareAccountHome(new File(workspace,"home"));
         mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
         mkdir(new File(root,"rootfs/opt/agentdesk"));mkdir(new File(root,"rootfs/root"));mkdir(new File(root,"rootfs/tmp"));
-        for(String name:new String[]{"runner.py","auth_bridge.py","task_features.py","gemini_login.py","account_status.py","task_launch_probe.py"}){
+        for(String name:new String[]{"runner.py","auth_bridge.py","task_features.py","gemini_login.py","account_status.py","task_launch_probe.py","local_agent.py","hardware_lab.py","agentdesk-lab"}){
             File destination=new File(workspace,name);
             try(InputStream in=getAssets().open(name);FileOutputStream out=new FileOutputStream(destination)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
         }
+        File lab=new File(root,"rootfs/usr/local/bin/agentdesk-lab");
+        Files.copy(new File(workspace,"agentdesk-lab").toPath(),lab.toPath(),java.nio.file.StandardCopyOption.REPLACE_EXISTING);
+        Os.chmod(lab.getPath(),0700);
         write(new File(workspace,"token"),token+"\n");Os.chmod(new File(workspace,"token").getPath(),0600);
         write(new File(workspace,"browser"),"#!/bin/sh\numask 077\nfor arg do\n case \"$arg\" in https://*) printf '%s\\n' \"$arg\" > /opt/agentdesk/browser.url.tmp && mv /opt/agentdesk/browser.url.tmp /opt/agentdesk/browser.url; exit 0;; esac\ndone\nexit 1\n");
         Os.chmod(new File(workspace,"browser").getPath(),0700);
@@ -405,6 +414,7 @@ public final class RuntimeService extends Service {
             PowerManager pm=getSystemService(PowerManager.class);
             wake=pm.newWakeLock(PowerManager.PARTIAL_WAKE_LOCK,"AgentDesk:Engine");wake.acquire();
             install();if(closing)return;setupWorkspace();
+            if(!labStarted){labStarted=true;IO.execute(()->HardwareLab.serve(this,new File(workspace,"data"),()->closing));}
             watchNetwork();
             stage("starting","Verificando Antigravity integrada ao APK...");
             try{installBundledAgy();}catch(Exception e){record("[Antigravity] Instalacao local falhou: "+e.getMessage());}
@@ -428,7 +438,7 @@ public final class RuntimeService extends Service {
             if(!"online".equals(phase))throw new IOException("Coordenador nao respondeu ao teste autenticado");
             int code=active.waitFor();if(!closing)throw new IOException("Motor encerrado: codigo "+code);
         }catch(Exception e){
-            if(!closing){stage("failed","Falha: "+e.getMessage());if(motor!=null)motor.destroyForcibly();if(probe!=null)probe.destroyForcibly();releaseWake();}
+            if(!closing){stage("failed","Falha: "+e.getMessage());if(motor!=null)motor.destroyForcibly();if(probe!=null)probe.destroyForcibly();releaseWake();if(restartAttempts++<2){new Handler(Looper.getMainLooper()).postDelayed(()->{if(!closing&&"failed".equals(phase)){phase="starting";IO.execute(this::launch);}},5000);}}
         }
     }
     private void releaseWake(){PowerManager.WakeLock w=wake;if(w!=null&&w.isHeld())w.release();}

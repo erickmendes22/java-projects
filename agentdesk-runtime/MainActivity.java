@@ -18,7 +18,9 @@ import java.util.concurrent.*;
 public class MainActivity extends Activity {
     private final ExecutorService network=Executors.newFixedThreadPool(4);
     private static final ExecutorService FILES=Executors.newSingleThreadExecutor();
-    private static final int PICK_ATTACHMENTS=19;
+    private static final int PICK_ATTACHMENTS=19, PICK_MODEL=20;
+    private static volatile String modelImportStatus="";
+    private static volatile boolean modelImporting;
     private static volatile boolean importing;
     private static volatile String importStatus="";
     private AttachmentStore attachments;
@@ -105,6 +107,7 @@ public class MainActivity extends Activity {
                 finally{if(c!=null)c.disconnect();}
             });
         }
+        @JavascriptInterface public String modelStatus(){return modelImportStatus;}
         @JavascriptInterface public String attachments(){
             try{return new JSONObject().put("files",attachments.list()).put("busy",importing).put("message",importStatus).toString();}catch(Exception e){return "{}";}
         }
@@ -125,6 +128,10 @@ public class MainActivity extends Activity {
         @JavascriptInterface public void action(String name){
             runOnUiThread(()->{
                 switch(name){
+                    case "import-model":
+                        if(modelImporting){notifyText("Importação em andamento.");break;}
+                        Intent model=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                        startActivityForResult(model,PICK_MODEL);break;
                     case "attach-files":
                         if(importing){notifyText("Importacao em andamento.");break;}
                         Intent pick=new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("*/*").putExtra(Intent.EXTRA_ALLOW_MULTIPLE,true).addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
@@ -149,6 +156,31 @@ public class MainActivity extends Activity {
     }
     @Override protected void onActivityResult(int request,int result,Intent data){
         super.onActivityResult(request,result,data);
+        if(request==PICK_MODEL&&result==RESULT_OK&&data!=null&&data.getData()!=null&&!modelImporting){
+            Uri uri=data.getData();modelImporting=true;modelImportStatus="Importando modelo GGUF...";
+            FILES.execute(()->{
+                File dir=new File(getFilesDir(),"workspace/data/models");dir.mkdirs();
+                String id=UUID.randomUUID().toString().replace("-","");
+                File temp=new File(dir,id+".tmp"),dest=new File(dir,id+".gguf"),meta=new File(dir,id+".json");
+                try{
+                    String name="Modelo "+id.substring(0,8)+".gguf";
+                    try(android.database.Cursor cursor=getContentResolver().query(uri,new String[]{android.provider.OpenableColumns.DISPLAY_NAME},null,null,null)){if(cursor!=null&&cursor.moveToFirst())name=cursor.getString(0);}
+                    try(InputStream in=getContentResolver().openInputStream(uri);FileOutputStream out=new FileOutputStream(temp)){
+                        if(in==null)throw new IOException("Arquivo indisponível");
+                        byte[] header=new byte[4];new DataInputStream(in).readFully(header);
+                        if(!Arrays.equals(header,new byte[]{71,71,85,70}))throw new IOException("Formato inválido: selecione GGUF");
+                        out.write(header);byte[] buf=new byte[1024*1024];long count=4;int n;
+                        while((n=in.read(buf))!=-1){count+=n;if(count>20L*1024*1024*1024||dir.getUsableSpace()<256L*1024*1024)throw new IOException("Espaço insuficiente ou modelo acima de 20 GiB");out.write(buf,0,n);modelImportStatus="Importando: "+(count/1048576)+" MiB";}
+                        out.getFD().sync();
+                    }
+                    if(!temp.renameTo(dest))throw new IOException("Falha ao concluir importação");
+                    try(FileOutputStream out=new FileOutputStream(meta)){out.write(new JSONObject().put("name",name).toString().getBytes(StandardCharsets.UTF_8));}
+                    modelImportStatus="Modelo importado: "+name;
+                }catch(Exception e){temp.delete();dest.delete();meta.delete();modelImportStatus="Falha: "+e.getMessage();}
+                finally{modelImporting=false;}
+            });
+            return;
+        }
         if(request==PICK_ATTACHMENTS&&result==RESULT_OK&&data!=null){
             if(importing)return;
             final List<Uri> chosen=AttachmentStore.uris(data);

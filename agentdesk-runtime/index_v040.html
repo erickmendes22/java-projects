@@ -1,0 +1,489 @@
+<!doctype html>
+<html lang="pt-BR"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:; base-uri 'none'; form-action 'none'"><title>AgentDesk</title>
+<style>
+:root{color-scheme:dark;--bg:#101723;--panel:#182333;--card:#202d40;--line:#304056;--text:#f0f4fb;--muted:#99aac0;--mint:#7fe8c4;--blue:#a8c5ff;--danger:#ffaaa2;--amber:#ffd492}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:15px/1.48 system-ui,-apple-system,sans-serif}button,input,textarea,select{font:inherit}button{color:var(--text);background:var(--card);border:1px solid var(--line);border-radius:11px;padding:11px 14px;cursor:pointer;font-weight:650;min-height:43px}button:disabled{opacity:.45;cursor:default}.primary{background:var(--mint);color:#102c25;border-color:var(--mint)}.danger{color:var(--danger)}button.small{padding:7px 11px;min-height:36px;font-size:13px}.ghost{background:transparent}.full{width:100%}.wrap{max-width:860px;margin:auto;padding:18px 18px 90px}.top{display:flex;justify-content:space-between;align-items:center;padding-bottom:17px;border-bottom:1px solid var(--line)}.brand{display:flex;gap:11px;align-items:center}.mark{width:42px;height:42px;border-radius:14px;background:var(--mint);color:#102c25;display:grid;place-items:center;font-weight:900;letter-spacing:-2px;font-size:22px}.brand b{font-size:19px;letter-spacing:-.5px}.sub,.muted{font-size:12px;color:var(--muted)}.status{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px}.dot{width:8px;height:8px;border-radius:50%;background:#66768a}.online .dot{background:var(--mint)}.online{color:var(--mint)}h1{font-size:25px;margin:21px 0 6px;letter-spacing:-.7px;line-height:1.2}h2{font-size:17px;margin:0 0 12px}h3{font-size:14px;margin:0 0 9px}.intro{margin:0 0 20px;color:var(--muted);font-size:14px}.card{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:15px;margin:12px 0}.eyebrow{color:var(--mint);font-size:11px;letter-spacing:1.3px;text-transform:uppercase;font-weight:750}.row{display:flex;gap:8px;align-items:center;flex-wrap:wrap}.between{justify-content:space-between}.col{display:flex;gap:9px;flex-direction:column}.two{display:grid;grid-template-columns:1fr 1fr;gap:9px}.field{margin:12px 0}.field label{display:block;font-size:12px;font-weight:700;color:var(--muted);margin-bottom:6px}input:not([type=checkbox]),select,textarea{border:1px solid var(--line);border-radius:10px;padding:10px 11px;color:var(--text);background:#111c2a;width:100%;outline:none;min-height:44px}textarea{resize:vertical;min-height:98px}input:focus,textarea:focus,select:focus{border-color:var(--mint)}input[type=checkbox]{accent-color:var(--mint);width:19px;height:19px;flex:none}.check{display:flex;gap:10px;align-items:flex-start}.check span{font-size:13px;color:var(--muted)}.tabs{position:fixed;bottom:0;left:0;right:0;background:#141e2b;border-top:1px solid var(--line);display:flex;padding:8px max(8px,calc((100% - 830px)/2));gap:3px;z-index:10}.tabs button{flex:1;border:0;background:transparent;font-size:11px;min-height:48px;color:var(--muted);border-radius:10px;padding:7px 3px}.tabs button.active{color:var(--mint);background:#203d3a}.tabs b{display:block;font-size:18px;line-height:1;margin-bottom:5px}.pill{display:inline-block;border:1px solid var(--line);border-radius:6px;padding:3px 7px;font-size:11px;color:var(--blue)}.good{color:var(--mint)}.warn{color:var(--amber)}.bad{color:var(--danger)}.divider{height:1px;background:var(--line);margin:13px 0}.worker{padding:12px;border:1px solid var(--line);border-radius:12px;margin:9px 0;background:#111c2a}.worker .field{margin:8px 0}.job{cursor:pointer}.job:hover{border-color:var(--mint)}.job-title{font-weight:700;overflow-wrap:anywhere;font-size:14px}.job p{margin:5px 0;font-size:13px;white-space:pre-wrap;overflow-wrap:anywhere}.empty{color:var(--muted);padding:20px 5px;text-align:center;font-size:13px}.account{display:flex;gap:11px;align-items:center}.avatar{width:38px;height:38px;border-radius:11px;background:var(--card);display:grid;place-items:center;font-weight:800;color:var(--mint);flex:none}.account .info{flex:1;min-width:0;overflow-wrap:anywhere}.account .info b{display:block}.account .info small{display:block;color:var(--muted);font-size:11px}.log{background:#0b111a;border:1px solid var(--line);padding:11px;max-height:430px;overflow:auto;font:11px/1.65 ui-monospace,monospace;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:10px;user-select:text}.detail{white-space:pre-wrap;overflow-wrap:anywhere;font-size:13px;color:var(--muted)}.notice{background:#243344;border-left:3px solid var(--blue);padding:11px;border-radius:7px;font-size:12px;color:#cfdbec;margin:10px 0}.notice.warning{border-color:var(--amber);color:var(--amber)}.toast{position:fixed;z-index:20;left:15px;right:15px;bottom:78px;background:#304156;border:1px solid #4b6079;padding:12px 16px;border-radius:12px;box-shadow:0 6px 25px #0008;max-width:760px;margin:auto;white-space:pre-wrap;overflow-wrap:anywhere}.hidden{display:none!important}.progress{height:5px;background:var(--line);overflow:hidden;border-radius:8px;margin-top:11px}.progress span{height:5px;background:var(--mint);display:block;transition:width .3s}.stages{display:flex;justify-content:space-between;gap:3px;margin:9px 0;font-size:10px;color:var(--muted)}.stages span.on{color:var(--mint)}.headingline{display:flex;align-items:center;justify-content:space-between;gap:8px}.headingline h1{margin-top:21px}.section{display:none}.section.current{display:block}details summary{cursor:pointer;color:var(--blue);font-size:13px;font-weight:650}a{color:var(--blue)}@media(max-width:370px){.wrap{padding:12px 12px 90px}.two{grid-template-columns:1fr}.status{font-size:10px}.brand b{font-size:17px}}
+.agent-fields{display:grid;gap:9px;margin-top:9px}.agent-fields label{font-size:12px;color:var(--muted,#9ca9b9);display:block;margin-bottom:5px}.agent-fields select,.agent-fields input{width:100%;min-width:0;box-sizing:border-box}.file-row{display:flex;align-items:center;gap:8px;margin-top:8px;padding:9px;border:1px solid #34465b;border-radius:12px;min-width:0}.file-row .file-name{flex:1;min-width:0;overflow-wrap:anywhere}.file-row input{width:auto;flex-shrink:0}.file-row button{flex-shrink:0}</style></head><body>
+<main class="wrap"><header class="top"><div class="brand"><div class="mark">A↗</div><div><b>AgentDesk</b><div class="sub">Workspace de desenvolvimento</div></div></div><div id="engine" class="status"><i class="dot"></i>Motor offline</div></header>
+<section id="s-work" class="section current">
+<h1>Nova tarefa</h1><p class="intro">Combine agentes para desenvolver, integrar e revisar código.</p>
+<div id="offline" class="notice warning">Configure o motor local e conecte suas contas na aba <b>Conexões</b>. <button class="small" onclick="tab('connect')">Configurar</button></div>
+<div class="card"><div class="eyebrow">01 / Repositório</div><div class="field"><label>Projeto no GitHub</label><div class="row"><select id="repo-list" style="flex:1;min-width:160px" onchange="pickRepo()"><option value="">Selecionar repositório…</option></select><button onclick="loadRepos()">Atualizar</button></div><input id="repo" style="margin-top:8px" placeholder="proprietario/repositorio" autocapitalize="none" spellcheck="false" onchange="loadBranches()"></div><div class="field"><div class="row between"><label>Branch de origem</label><button id="branch-refresh" class="small" onclick="loadBranches()">Atualizar</button></div><input id="branch-filter" type="search" placeholder="Filtrar branches (opcional)" oninput="renderBranches()" autocapitalize="none" spellcheck="false"><select id="branch-list" style="width:100%;margin-top:8px;min-width:0" onchange="selectBranch()" aria-label="Todas as branches remotas"><option value="">Carregar branches…</option></select><p id="branch-count" class="sub">Selecione um repositório para listar suas branches.</p><details><summary>Informar branch manualmente</summary><input id="branch" value="main" autocapitalize="none" spellcheck="false" oninput="renderBranches();saveDraft()"></details></div><div class="field"><label>Objetivo</label><textarea id="objective" placeholder="Ex.: investigar regressões de desempenho, corrigir os gargalos e revisar as mudanças antes de criar um PR."></textarea></div><div class="field"><div class="row between"><label>Arquivos de contexto</label><button class="small" onclick="native('attach-files')" id="add-attachment">+ Anexar</button></div><p class="sub">Logs, imagens, código, documentos e arquivos compactados. Até 16 arquivos, 256 MiB por arquivo e 1 GiB total. O conteúdo pode ser enviado aos provedores escolhidos durante a tarefa; nada é incluído automaticamente no Git.</p><div id="attachment-status" class="sub"></div><div id="attachments-list"></div></div></div>
+<div class="card"><div class="eyebrow">02 / Equipe de IA</div><div class="field"><label>Divisão de trabalho</label><select id="mode" onchange="drawWorkers()"><option value="auto">Automática — planejador divide o trabalho</option><option value="manual">Manual — defino o escopo de cada agente</option></select></div><div class="row" style="flex-wrap:wrap;margin:10px 0"><button class="small ghost" onclick="teamPreset('solo')">Solo + revisão</button><button class="small ghost" onclick="teamPreset('duo')">Dupla</button><button class="small ghost" onclick="teamPreset('four')">4 agentes</button></div><div class="field"><label>Execução simultânea</label><select id="parallelism" onchange="saveDraft()"><option value="1">1 executor por vez</option><option value="2">Até 2 executores</option><option value="3">Até 3 executores</option><option value="4" selected>Até 4 executores</option></select></div><div class="row between" style="margin:10px 0"><span class="sub">Modelos por agente</span><button id="refresh-models" class="small" onclick="refreshModels()">Atualizar modelos</button></div><p id="catalog-status" class="sub">Inicie o motor para consultar o catálogo das CLIs.</p><div id="planner-box" class="worker"><h3>Planejador</h3><div id="planner-agent"></div></div><div class="row between" style="margin-top:15px"><h3 style="margin:0">Executores em paralelo</h3><button class="small" onclick="addWorker()">+ Agente</button></div><div id="workers"></div><div class="worker"><h3>Revisor independente</h3><div id="reviewer-agent"></div><div class="sub" style="margin-top:8px">Analisa o diff consolidado, identifica regressões e bloqueia a publicação se pedir correções.</div></div><div class="field"><label>Teste integrado (opcional)</label><input id="test" placeholder="Ex.: npm test ou ./gradlew test" spellcheck="false"><div class="sub">Comando executado apenas na cópia local. Se falhar, o PR fica bloqueado.</div></div><details><summary>Permissões avançadas</summary><div class="notice warning">O sandbox Linux pode falhar no ambiente PRoot. O modo de compatibilidade remove o sandbox do Codex; o PRoot não é uma barreira de segurança. Use somente código e plugins confiáveis.</div><label class="check"><input id="relaxed" type="checkbox"><span>Autorizo execução do Codex sem sandbox neste trabalho, caso eu escolha este modo. Agentes poderão acessar arquivos do ambiente local.</span></label></details><label style="display:block;margin:10px 0"><input type="checkbox" id="hardware-exclusive"> Modo benchmark: executores sequenciais</label><button id="start-job" class="primary full" style="margin-top:15px" onclick="createJob()" disabled>Iniciar equipe</button><div id="launch-status" class="notice hidden" role="status" aria-live="polite" style="margin-top:12px"></div><p class="sub" style="margin-bottom:0">Sem push automático. Revise as alterações antes de criar um pull request.</p></div>
+</section>
+<section id="s-jobs" class="section"><div class="headingline"><h1>Atividade</h1><button class="small" onclick="loadJobs(true)">Atualizar</button></div><p class="intro">Acompanhe execuções, revisões, diffs e publicação.</p><div id="jobs"></div><div id="job-detail"></div></section>
+<section id="s-github" class="section"><h1>GitHub</h1><p class="intro">Repositórios e execuções do GitHub Actions.</p><div class="card"><div class="row between"><h2 style="margin:0">Repositórios</h2><button class="small" onclick="loadRepos()">Atualizar</button></div><div class="field"><input id="repo-search" placeholder="Filtrar repositórios" oninput="renderRepos()"></div><div id="repo-cards" class="empty">Conecte o GitHub e carregue os projetos.</div></div><div class="card"><h2>Builds e workflows</h2><div class="field"><input id="run-repo" placeholder="proprietario/repositorio" autocapitalize="none"></div><button class="full" onclick="loadRuns()">Ver execuções</button><div id="runs"></div></div></section>
+<section id="s-connect" class="section"><h1>Conexões</h1><p class="intro">Use as CLIs oficiais com seus próprios logins. Os tokens não passam por um servidor externo do AgentDesk.</p><div class="card"><div class="row between"><h2 style="margin:0">Ambiente integrado</h2><span class="pill" id="runtime-state">Desligado</span></div><p class="muted">Linux, Git, Node.js, Codex e Gemini executados no espaço privado do AgentDesk. Não exige instalar ou configurar Termux.</p><button id="runtime-start" class="primary full" onclick="native('start')">Preparar e iniciar</button><button id="runtime-stop" class="full ghost hidden" style="margin-top:8px" onclick="native('stop')">Parar ambiente</button><div id="runtime-progress" class="progress hidden"><span style="width:65%"></span></div><div class="detail" style="margin-top:12px" id="runtime-result"></div><details style="margin-top:14px"><summary>Diagnóstico do motor</summary><pre id="runtime-log" class="log">Nenhum log.</pre><div class="row"><button class="small" onclick="copyText(document.getElementById('runtime-log').textContent)">Copiar log</button><button class="small" onclick="native('diagnostics')">Exportar diagnóstico</button></div></details><div class="notice">Na primeira execução, o aplicativo descompacta seu ambiente e instala a Antigravity já incluída no APK. Nenhum download adicional é necessário para instalar o agente. Mantenha espaço livre no celular. O motor usa uma notificação durante o trabalho.</div></div>
+<div id="auth-panel" class="card hidden"><div class="row between"><h2 id="auth-title" style="margin:0">Autorização</h2><button class="small ghost" id="auth-close-btn" onclick="native('auth-close')">Encerrar</button></div><p id="auth-message" class="muted"></p><p id="auth-help" class="notice"></p><button id="auth-browser" class="primary full hidden" onclick="native('auth-browser')">Abrir autorização oficial no navegador</button><button id="auth-copy-link" class="full ghost hidden" style="margin-top:7px" onclick="native('auth-copy-url')">Copiar link oficial</button><div id="gemini-code-box" class="hidden" style="margin-top:14px">
+<div class="notice">Depois de autorizar a conta no navegador, copie o código exibido pelo Google e cole aqui. Não compartilhe o código com outras pessoas.</div>
+<div class="field"><label for="gemini-code">Código de verificação Google</label><input id="gemini-code" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false" maxlength="4096" placeholder="Cole o código recebido"></div>
+<button class="primary full" id="gemini-submit" onclick="submitGeminiCode()">Confirmar login</button>
+<p class="sub" id="gemini-code-status"></p>
+</div><div id="auth-cli-controls"><div id="auth-terminal" style="height:335px;overflow:hidden;margin:12px 0;background:#0b111a;border-radius:8px;padding:6px"></div><div class="row"><button class="small" onclick="authSend(String.fromCharCode(27)+'[A')">↑</button><button class="small" onclick="authSend(String.fromCharCode(27)+'[B')">↓</button><button class="small" onclick="authSend(String.fromCharCode(13))">Confirmar</button><button class="small" onclick="authSend(String.fromCharCode(3))">Cancelar</button></div><div class="field"><label>Código ou resposta de autorização (somente se solicitado pela CLI)</label><input id="auth-response" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"></div><button class="full" onclick="authSend(document.getElementById('auth-response').value+String.fromCharCode(13));document.getElementById('auth-response').value=''">Enviar resposta</button></div><details id="auth-acp-details" class="hidden" style="margin-top:12px"><summary>Detalhes do login</summary><pre id="auth-acp-log" class="log"></pre></details><p class="sub">A autenticação é realizada pela CLI oficial. Não informe senhas aqui. Use o navegador para entrar na sua conta.</p></div><div class="card"><div class="row between"><h2 style="margin:0">Contas dos agentes</h2><button class="small" id="verify-accounts" onclick="loadAccounts(true)">Verificar</button></div><div id="accounts"></div><div class="notice">Escolha Entrar para iniciar a autorização oficial no navegador. Após autorizar no navegador, volte ao AgentDesk e confirme o código quando solicitado. A sessão será finalizada automaticamente. Se quiser trocar de conta durante uma autorização, toque em Entrar na outra conta. <div style="margin-top:9px" class="col"><button class="small ghost" onclick="native('codex-device')">Codex: usar código de dispositivo</button><button class="small ghost" onclick="native('codex-security')">Codex: segurança da conta ChatGPT</button><button class="small ghost" onclick="native('gemini-manual')">Gemini legado: terminal alternativo</button><div class="notice">Desde 18/06/2026, contas pessoais Google AI migraram da Gemini CLI para Antigravity. Use Antigravity para novas conexões pessoais.</div><button class="small ghost" id="agy-test" onclick="testAgy()">Testar conexão Antigravity</button><p class="muted" id="agy-test-result"></p><button class="small ghost" id="gemini-test" onclick="testGemini()">Testar conexão Gemini</button><p class="muted" id="gemini-test-result"></p></div></div><div class="sub">Disponibilidade de modelos, uso e cotas dependem da conta e do provedor. Nenhum login é simulado.</div></div></section>
+<section id="s-mcp" class="section"><h1>Plugins e MCP</h1><p class="intro">Configure servidores de ferramentas para cada agente.</p><div class="card"><h2>Adicionar ou remover servidor</h2><div class="field"><label>Agente</label><select id="mcp-provider"><option value="codex">ChatGPT · Codex</option><option value="gemini">Google · Gemini</option></select></div><div class="field"><label>Nome</label><input id="mcp-name" placeholder="ex.: ferramentas-projeto" autocapitalize="none"></div><div class="field"><label>Transporte</label><select id="mcp-type" onchange="mcpTransport()"><option value="http">HTTP remoto (HTTPS)</option><option value="stdio">Servidor local (stdio)</option></select></div><div id="mcp-http" class="field"><label>URL do servidor</label><input id="mcp-url" placeholder="https://…/mcp" autocapitalize="none"></div><div id="mcp-stdio" class="hidden"><div class="field"><label>Executável já instalado</label><input id="mcp-cmd" placeholder="npx" autocapitalize="none"></div><div class="field"><label>Argumentos (JSON array)</label><input id="mcp-args" value='[]' placeholder='["-y","pacote"]'></div><div class="notice warning">Servidores locais executam código com acesso ao ambiente do agente. Instale e use apenas ferramentas verificadas.</div></div><div class="two"><button class="primary" onclick="changeMcp(false)">Adicionar</button><button class="danger" onclick="changeMcp(true)">Remover</button></div></div><div class="card"><div class="row between"><h2 style="margin:0">Servidores configurados</h2><button class="small" onclick="loadMcp()">Atualizar</button></div><div id="mcp-list" class="empty">Nenhuma consulta realizada.</div><p class="sub">O registro do servidor não garante que ele esteja autenticado. Alguns servidores exigem login OAuth no CLI; não forneça tokens na URL.</p></div></section>
+<section id="s-lab" class="section"><h1>Laboratório</h1>
+<div class="card"><h2>IA local</h2><p class="detail">Importe GGUF quantizado compatível. Inferência CPU ARM64, offline; não use durante benchmarks.</p><div class="row"><button onclick="native('import-model')">Importar GGUF</button><button onclick="refreshModels(true);labRefresh()">Atualizar modelos</button></div><p id="model-import" class="sub"></p><div id="local-models"></div><select id="local-direct-model"></select><textarea id="local-direct-prompt" placeholder="Pergunte à IA local ou analise o arquivo selecionado abaixo"></textarea><button onclick="directLocal()">Consultar IA local</button><pre id="local-direct-result" class="log"></pre></div>
+<div class="card"><h2>Hardware real</h2><p class="sub" id="hardware-thermal">Aguardando motor.</p><div class="row"><button onclick="nativeBench('cpu')">CPU nativa</button><button onclick="nativeBench('gpu')">GPU Vulkan</button></div><pre id="hardware-result" class="log"></pre><p class="sub">O teste da GPU mede preenchimento de buffer por timestamps Vulkan, não FPS de jogos. Os agentes podem executar agentdesk-lab e compilar benchmarks C/C++.</p></div>
+<div class="card"><h2>Análise de arquivos</h2><button onclick="native('attach-files')">Importar logs / dados</button><select id="lab-file"></select><button onclick="analyzeData()">Analisar arquivo</button><pre id="analysis-result" class="log"></pre></div>
+<div class="card"><h2>Comparação A/B</h2><p class="sub">Cole pares JSON com workload, baseline e candidate; cada lado contém ms, checksum, before e after (thermal, battery_c).</p><textarea id="trial-json" placeholder="[{...}]"></textarea><button onclick="compareData()">Comparar pares</button><pre class="log" id="comparison-result"></pre></div>
+</section></main><nav class="tabs"><button class="active" data-tab="work" onclick="tab('work')"><b>＋</b>Tarefa</button><button data-tab="jobs" onclick="tab('jobs')"><b>◷</b>Atividade</button><button data-tab="github" onclick="tab('github')"><b>⌘</b>GitHub</button><button data-tab="connect" onclick="tab('connect')"><b>◎</b>Conexões</button><button data-tab="mcp" onclick="tab('mcp')"><b>◇</b>Plugins</button><button data-tab="lab" onclick="tab('lab')"><b>⚗</b>Lab</button></nav><div id="toast" class="toast hidden" role="status"></div>
+<!--AGENTDESK_XTERM_CSS--><!--AGENTDESK_XTERM_JS--><script>
+'use strict';
+const $=id=>document.getElementById(id);const e=x=>String(x??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+let sequence=0,pending={},online=false,activeTab='work',repos=[],workers=[{provider:'codex',model:'',task:''},{provider:'gemini',model:'',task:''}],jobId=null,jobBusy=false,lastJobStatus='',lastJobUpdated=0,logText='',diffText='',lastRuns=[],lastRunLog='',lastAccounts={},polling=false,toastTimer;
+let plannerChoice={provider:'codex',model:'',effort:''},reviewerChoice={provider:'codex',model:'',effort:''};
+let modelCatalog={},modelLoading=false,attachedFiles=[],selectedAttachments=new Set(),knownAttachments=new Set(),attachmentBusy=false,attachmentPollBusy=false,attachmentSignature='';
+let draftReady=false,creatingJob=false,revChoices={};
+const labels={queued:'Na fila',cloning:'Preparando Git',planning:'Planejando',working:'Executores ativos',integrating:'Integrando',testing:'Testando',reviewing:'Revisando',reviewed:'Revisado',changes_requested:'Correções solicitadas',conflict:'Conflito Git',failed:'Falhou',cancelled:'Cancelado',interrupted:'Interrompido',publishing:'Publicando',published:'Publicado',publish_failed:'Falha na publicação'};
+const active=new Set(['queued','cloning','planning','working','integrating','testing','reviewing','publishing']);
+function flash(msg){$('toast').textContent=msg;$('toast').classList.remove('hidden');clearTimeout(toastTimer);toastTimer=setTimeout(()=>$('toast').classList.add('hidden'),6000)}
+function native(action){if(window.NativeDesk){NativeDesk.action(action);setTimeout(runtimeState,500)}else flash('Abra este aplicativo no Android para usar o motor.');}
+function api(method,path,body={}){return new Promise((resolve,reject)=>{if(!window.NativeDesk){reject(new Error('Motor Android não disponível.'));return}let id=String(++sequence);pending[id]={resolve,reject};NativeDesk.api(id,method,path,JSON.stringify(body));})}
+window.deskResolve=(id,ok,raw)=>{const p=pending[id];if(!p)return;delete pending[id];let data;try{data=JSON.parse(raw)}catch{data={error:raw}};ok?p.resolve(data):p.reject(new Error(data.error||'Falha desconhecida'))};
+function showError(err){flash(err.message||String(err))}
+function setOnline(value){online=value;$('engine').className='status'+(online?' online':'');$('engine').innerHTML='<i class="dot"></i>'+(online?'Motor ativo':'Motor offline');$('offline').classList.toggle('hidden',online);$('start-job').disabled=!online||creatingJob||attachmentBusy}
+function runtimeState(){if(!window.NativeDesk)return;try{let s=JSON.parse(NativeDesk.state());let busy=s.phase==='preparing'||s.phase==='starting';let running=s.phase==='online';$('runtime-state').textContent=online?'Ativo':({idle:'Desligado',preparing:'Preparando',starting:'Verificando',online:'Conectando',failed:'Falhou'})[s.phase]||'Não verificado';$('runtime-result').textContent=s.result||'';$('runtime-log').textContent=s.log||'Nenhum log.';$('runtime-start').disabled=busy||running;$('runtime-start').textContent=busy?'Preparando…':s.installed?'Iniciar ambiente':'Preparar e iniciar';$('runtime-stop').classList.toggle('hidden',!busy&&!running);$('runtime-progress').classList.toggle('hidden',!busy);$('runtime-state').className='pill'+(s.phase==='failed'?' bad':running?' good':'');}catch{}}
+let authTerm=null,authSession=-1,authOffset=0,authWasActive=false,authKind='',geminiTesting=false;
+function authSend(text){if(window.NativeDesk&&authKind!=='gemini')NativeDesk.authInput(btoa(String.fromCharCode(...new TextEncoder().encode(text))))}
+function authPoll(){
+ if(!window.NativeDesk||activeTab!=='connect')return;
+ try{
+  let a=JSON.parse(NativeDesk.authState(String(authOffset)));
+  if(!a.provider)return;
+  if(a.session!==authSession){
+   if(authSession!==-1&&online)loadAccounts();
+   authSession=a.session;authOffset=0;authKind=a.mode;
+   $('auth-panel').classList.remove('hidden');
+   $('auth-title').textContent='Autorização · '+({codex:'ChatGPT / Codex',gemini:'Gemini (legado)',agy:'Google Antigravity',github:'GitHub'})[a.provider];
+   $('auth-response').value='';$('gemini-code').value='';$('gemini-code-status').textContent='';$('auth-acp-log').textContent='';
+   if(authTerm){authTerm.dispose();authTerm=null}
+   let container=$('auth-terminal');container.innerHTML='';
+   if(a.mode!=='gemini'){
+    if(typeof window.Terminal==='function'){authTerm=new window.Terminal({cols:52,rows:20,scrollback:1500,fontSize:11,convertEol:false,theme:{background:'#0b111a',foreground:'#e2ebf6',cursor:'#7fe8c4'}});authTerm.open(container);authTerm.onData(authSend)}
+    else{let pre=document.createElement('pre');pre.id='auth-fallback';pre.className='log';container.appendChild(pre)}
+   }
+   a=JSON.parse(NativeDesk.authState('0'));
+  }
+  $('auth-message').textContent=a.message||'';
+  if(a.mode==='agy-install'&&!a.active&&a.message&&a.message.includes('falhou')){
+   $('auth-message').textContent+=' Abra o diagnóstico do motor para ver o erro.';
+  }
+  $('auth-close-btn').textContent=a.active?'Cancelar':'Fechar';
+  $('auth-close-btn').onclick=()=>{if(a.active)native('auth-close');else $('auth-panel').classList.add('hidden')};
+  $('auth-close-btn').disabled=!!a.stopping;
+  $('auth-help').textContent=a.mode==='agy-install'?'A Antigravity já está incluída no APK. O aplicativo verifica e extrai o binário sem download. Se falhar, abra o diagnóstico do motor.':a.mode==='agy'?'Siga a autorização oficial no navegador. Quando a CLI terminar, o aplicativo verificará a sessão em um novo processo. Se o navegador solicitar um código, cole-o apenas enquanto a autorização estiver ativa.':a.mode==='gemini'?'Autorize a conta Google no navegador. Copie o código de verificação exibido pelo Google e cole no campo desta tela. Não é necessário digitar comandos.':a.mode==='gemini-manual'?'Escolha Login with Google. Cole somente o código de autorização solicitado, nunca a senha.':a.mode==='codex-device'?'Use o código exibido apenas no site oficial. A conta precisa permitir autenticação por dispositivo.':a.provider==='codex'?'Mantenha o motor ativo enquanto autoriza no navegador.':'Autorize o GitHub no navegador usando o código exibido.';
+  $('auth-browser').classList.toggle('hidden',!a.url||!a.active);
+  $('auth-copy-link').classList.toggle('hidden',!a.url||!a.active);
+  $('auth-cli-controls').classList.toggle('hidden',a.mode==='gemini'||!a.active);
+  let needsCode=a.mode==='gemini'&&a.active&&a.needsCode&&!a.stopping;
+  $('gemini-code-box').classList.toggle('hidden',!needsCode);
+  $('gemini-submit').disabled=!needsCode;
+  if(!needsCode)$('gemini-code').value='';
+  if(!a.active)$('gemini-code-status').textContent='';
+  $('auth-acp-details').classList.toggle('hidden',a.mode!=='gemini');
+  if(a.data){
+   let data=Uint8Array.from(atob(a.data),x=>x.charCodeAt(0));
+   if(authTerm)authTerm.write(data);
+   else{
+    let full=JSON.parse(NativeDesk.authState('0'));
+    let plain=new TextDecoder().decode(Uint8Array.from(atob(full.data),x=>x.charCodeAt(0))).replace(/\x1b\][^\x07]*(?:\x07|\x1b\\)/g,'').replace(/\x1b\[[0-?]*[ -/]*[@-~]/g,'').replace(/\x1b[@-_]/g,'');
+    if(a.mode==='gemini')$('auth-acp-log').textContent=plain.replace(/https:\/\/accounts\.google\.com\/\S+/g,'[link oficial disponível no botão]').replace(/AGENTDESK_AUTH_OK/g,'Autorização confirmada');
+    else if($('auth-fallback'))$('auth-fallback').textContent=plain;
+   }
+   authOffset=a.offset;
+  }
+  if(!a.active&&a.completed&&a.mode==='agy'&&online&&verifiedAuthSession!==a.session){
+   verifiedAuthSession=a.session;verifiedAuthDetail='Conferindo a sessao Google salva…';
+   (async()=>{let checked=await loadAccounts(true);let current=JSON.parse(NativeDesk.authState('0'));if(current.session===a.session){verifiedAuthDetail=checked?.agy?.state==='connected'?'Conta Google conectada e verificada.':checked?.agy?.detail||'Login ainda nao confirmado. Toque em Verificar.'}})();
+  }else if(authWasActive&&!a.active&&online&&a.mode!=='agy'){$('auth-response').value='';loadAccounts()}
+  if(a.mode==='agy'&&!a.active&&a.completed&&verifiedAuthSession===a.session)$('auth-message').textContent=verifiedAuthDetail;
+
+  authWasActive=a.active;
+ }catch{}
+}
+function submitGeminiCode(){
+ let field=$('gemini-code'),value=field.value.trim(),status=$('gemini-code-status');
+ if(!value||value.length>4096){status.textContent='Cole o código recebido do Google.';return}
+ let a=JSON.parse(NativeDesk.authState('0'));
+ if(!a.active||!a.needsCode||a.mode!=='gemini'){field.value='';status.textContent='A sessão expirou. Reinicie a autorização.';return}
+ if(NativeDesk.submitGeminiCode(String(a.session),value)){
+  field.value='';$('gemini-submit').disabled=true;$('gemini-code-box').classList.add('hidden');
+  status.textContent='';authPoll();
+ }else{
+  status.textContent='Código inválido ou sessão encerrada. Use o código da autorização atual.';
+ }
+}
+async function testGemini(){
+ if(geminiTesting)return;
+ let a=window.NativeDesk?JSON.parse(NativeDesk.authState('0')):{};
+ if(a.active){flash('Conclua ou cancele a autorização antes do teste.');return}
+ if(!confirm('Enviar uma mensagem curta de teste ao Gemini? Isso pode consumir uma pequena parte da sua cota.'))return;
+ geminiTesting=true;$('gemini-test').disabled=true;$('gemini-test-result').textContent='Testando o modelo real…';
+ try{let r=await api('POST','/accounts/test-gemini',{});$('gemini-test-result').textContent=(r.ok?'Conectado: ':'Falha: ')+r.detail;if(r.ok){await loadAccounts();lastAccounts.gemini={state:'connected',detail:'Login Google e resposta do modelo verificados.'};drawAccounts()}}catch(err){$('gemini-test-result').textContent='Falha no teste: '+String(err.message||err)}
+ finally{geminiTesting=false;$('gemini-test').disabled=false}
+}
+function tab(name){activeTab=name;document.querySelectorAll('.section').forEach(x=>x.classList.toggle('current',x.id==='s-'+name));document.querySelectorAll('.tabs button').forEach(x=>x.classList.toggle('active',x.dataset.tab===name));window.scrollTo(0,0);if(name==='jobs'&&online)loadJobs();if(name==='lab')labRefresh();if(name==='connect'){runtimeState();if(online)loadAccounts()}if(name==='github'&&online&&!repos.length)loadRepos();if(name==='mcp'&&online)loadMcp()}
+function legacyAgentOptions(provider){return '<option value="codex" '+(provider==='codex'?'selected':'')+'>ChatGPT · Codex</option><option value="gemini" '+(provider==='gemini'?'selected':'')+'>Google · Gemini</option>'}
+const providerNames={codex:'ChatGPT · Codex',agy:'Google · Antigravity',gemini:'Gemini CLI (legado)',local:'IA local · GGUF'};
+const effortNames={none:'Nenhum',minimal:'Mínimo',low:'Baixo',medium:'Médio',high:'Alto',xhigh:'Extra alto',max:'Máximo'};
+const modelPresets={gemini:[{id:'auto',name:'Automático'},{id:'pro',name:'Pro · raciocínio'},{id:'flash',name:'Flash · velocidade'},{id:'flash-lite',name:'Flash-Lite'}]};
+function agentOptions(provider){return Object.entries(providerNames).map(([id,name])=>'<option value="'+e(id)+'" '+(provider===id?'selected':'')+'>'+e(name)+'</option>').join('')}
+function cleanChoice(value,defaultProvider='codex'){
+ let p=value&&providerNames[value.provider]?value.provider:defaultProvider;
+ return {provider:p,model:typeof value?.model==='string'?value.model.slice(0,128):'',effort:typeof value?.effort==='string'&&effortNames[value.effort]?value.effort:'',task:typeof value?.task==='string'?value.task.slice(0,10000):''};
+}
+function choiceModels(choice){return modelCatalog[choice.provider]?.models||modelPresets[choice.provider]||[]}
+function agentChoices(choice){
+ let models=choiceModels(choice),matching=models.find(m=>m.id===choice.model);
+ // The Codex catalog advertises reasoning levels. AGY effort is encoded in
+ // its model slugs; expose explicit effort only for custom/default selections.
+ let efforts=choice.provider==='codex'?(matching?.efforts||(!matching?['low','medium','high','xhigh']:[])):choice.provider==='agy'&&!matching?['low','medium','high','xhigh','max']:[];
+ return {models,matching,efforts};
+}
+function mountAgent(container,choice,onchange){
+ if(!container)return;
+ let {models,matching,efforts}=agentChoices(choice);
+ let custom=!!choice.model&&!matching;
+ let fields=document.createElement('div');fields.className='agent-fields';
+ fields.innerHTML='<div><label>Provedor / agente</label><select data-field="provider" aria-label="Provedor">'+agentOptions(choice.provider)+'</select></div>'+
+ '<div><label>Modelo</label><select data-field="model" aria-label="Modelo"><option value="">Padrão da CLI</option>'+
+ models.map(m=>'<option value="'+e(m.id)+'">'+e(m.name)+(m.default?' · recomendado':'')+'</option>').join('')+
+ '<option value="__custom">Informar modelo manualmente…</option></select></div>'+
+ '<div data-custom class="hidden"><label>Identificador do modelo</label><input data-field="custom" autocapitalize="none" spellcheck="false" placeholder="ID exato do modelo" maxlength="128"></div>'+
+ '<div data-effort '+(efforts.length?'':'class="hidden"')+'><label>Esforço de raciocínio</label><select data-field="effort"><option value="">Padrão do modelo</option>'+
+ efforts.map(v=>'<option value="'+e(v)+'">'+e(effortNames[v]||v)+'</option>').join('')+'</select></div>'+
+ '<div class="sub">'+e(choice.provider==='gemini'?'A CLI legada usa o raciocínio definido pelo modelo. Para login pessoal Google, use Antigravity.':choice.provider==='agy'?'Escolha uma variante de modelo com o nível de esforço desejado.':modelCatalog.codex?.detail||'Atualize os modelos após conectar o Codex.')+'</div>';
+ container.replaceChildren(fields);
+ let field=n=>fields.querySelector('[data-field="'+n+'"]');
+ field('model').value=custom?'__custom':choice.model||'';
+ field('custom').value=choice.model||'';
+ fields.querySelector('[data-custom]').classList.toggle('hidden',!custom);
+ if(!efforts.includes(choice.effort))choice.effort='';
+ field('effort').value=choice.effort;
+ field('provider').onchange=()=>{choice.provider=field('provider').value;choice.model='';choice.effort='';onchange();mountAgent(container,choice,onchange)};
+ field('model').onchange=()=>{
+  if(field('model').value==='__custom'){fields.querySelector('[data-custom]').classList.remove('hidden');field('custom').value='';choice.model='';choice.effort='';field('effort').value='';field('custom').focus();onchange();return}
+  choice.model=field('model').value;choice.effort='';onchange();mountAgent(container,choice,onchange);
+ };
+ field('custom').oninput=()=>{choice.model=field('custom').value.trim();onchange()};
+ field('effort').onchange=()=>{choice.effort=field('effort').value;onchange()};
+}
+function drawWorkers(){
+ let manual=$('mode').value==='manual';
+ $('planner-box').classList.toggle('hidden',manual||workers.length===1);
+ mountAgent($('planner-agent'),plannerChoice,saveDraft);
+ mountAgent($('reviewer-agent'),reviewerChoice,saveDraft);
+ let holder=$('workers');holder.replaceChildren();
+ workers.forEach((w,i)=>{
+  let item=document.createElement('div');item.className='worker';
+  let head=document.createElement('div');head.className='row between';
+  let title=document.createElement('h3');title.style.margin='0';title.textContent='Executor '+(i+1);head.append(title);
+  if(workers.length>1){let remove=document.createElement('button');remove.className='small ghost';remove.textContent='Remover';remove.onclick=()=>removeWorker(i);head.append(remove)}
+  item.append(head);let fields=document.createElement('div');item.append(fields);mountAgent(fields,w,saveDraft);
+  let scope=document.createElement('div');scope.className=manual?'field':'sub';scope.style.marginTop='8px';
+  if(manual){let label=document.createElement('label');label.textContent='Escopo do executor';let input=document.createElement('textarea');input.style.minHeight='72px';input.placeholder='Arquivos, objetivos e critérios de aceite';input.value=w.task||'';input.oninput=()=>{w.task=input.value;saveDraft()};scope.append(label,input)}
+  else scope.textContent=workers.length===1?'Receberá o objetivo completo, seguido de revisão independente.':'Receberá o escopo definido pelo planejador.';
+  item.append(scope);holder.append(item);
+ });
+ saveDraft();
+}
+function addWorker(){if(workers.length>=4){flash('Até quatro executores por equipe.');return}workers.push(cleanChoice({},workers.length%2?'agy':'codex'));drawWorkers()}
+function removeWorker(i){if(workers.length<=1)return;workers.splice(i,1);drawWorkers()}
+function teamPreset(name){
+ if(workers.some(w=>w.task)&&!confirm('Substituir a configuração atual da equipe?'))return;
+ let google=lastAccounts.agy?.state==='missing'?'codex':'agy';
+ plannerChoice=cleanChoice({},'codex');reviewerChoice=cleanChoice({},'codex');
+ workers=Array.from({length:name==='solo'?1:name==='four'?4:2},(_,i)=>cleanChoice({},i%2?google:'codex'));
+ if(name!=='solo'&&google==='agy')reviewerChoice=cleanChoice({},'agy');
+ $('mode').value='auto';drawWorkers();
+}
+function drawRevisionChoices(){if($('rev-agent-picker'))mountAgent($('rev-agent-picker'),revChoices.agent,()=>{});if($('rev-reviewer-picker'))mountAgent($('rev-reviewer-picker'),revChoices.reviewer,()=>{})}
+async function refreshModels(loud=true){
+ if(modelLoading)return;
+ if(!online){if(loud)flash('Inicie o motor para consultar modelos.');return}
+ modelLoading=true;$('refresh-models').disabled=true;$('catalog-status').textContent='Consultando catálogos das CLIs…';
+ try{
+  let providers=['codex','agy','gemini','local'];
+  let results=await Promise.allSettled(providers.map(provider=>api('GET','/models?provider='+provider)));
+  results.forEach((r,i)=>{if(r.status==='fulfilled'&&Array.isArray(r.value.models))modelCatalog[providers[i]]=r.value});
+  $('catalog-status').textContent=providers.map(p=>providerNames[p]+': '+(modelCatalog[p]?.models?.length||0)+' opção(ões)'+(modelCatalog[p]?.source==='documented'?' documentadas':'')).join(' · ');
+  drawWorkers();drawRevisionChoices();
+  if(loud&&modelCatalog.codex?.source==='unavailable')flash(modelCatalog.codex.detail);
+ }finally{modelLoading=false;$('refresh-models').disabled=false}
+}
+function humanSize(bytes){if(bytes>=1048576)return (bytes/1048576).toFixed(1)+' MiB';if(bytes>=1024)return (bytes/1024).toFixed(1)+' KiB';return bytes+' B'}
+function renderAttachments(){
+ let box=$('attachments-list');if(!box)return;box.replaceChildren();
+ for(let file of attachedFiles){
+  let row=document.createElement('div');row.className='file-row';
+  let cb=document.createElement('input');cb.type='checkbox';cb.checked=selectedAttachments.has(file.id);cb.disabled=creatingJob;cb.setAttribute('aria-label','Incluir '+file.name);cb.onchange=()=>{if(cb.checked)selectedAttachments.add(file.id);else selectedAttachments.delete(file.id);saveDraft();renderAttachments()};
+  let text=document.createElement('div');text.className='file-name';
+  let name=document.createElement('b');name.textContent=file.name;
+  let size=document.createElement('div');size.className='sub';size.textContent=humanSize(file.size);text.append(name,size);
+  let remove=document.createElement('button');remove.className='small ghost';remove.textContent='Excluir';remove.disabled=attachmentBusy||creatingJob;
+  remove.onclick=()=>{if(confirm('Excluir da biblioteca local? As cópias de tarefas anteriores serão mantidas.'))NativeDesk.removeAttachment(file.id)};
+  row.append(cb,text,remove);box.append(row);
+ }
+ if(attachedFiles.length){let total=attachedFiles.filter(f=>selectedAttachments.has(f.id)).reduce((sum,f)=>sum+f.size,0);let summary=document.createElement('p');summary.className='sub';summary.textContent=selectedAttachments.size+' selecionado(s) · '+humanSize(total);box.append(summary)}
+}
+async function pollAttachments(){
+ if(attachmentPollBusy||!window.NativeDesk||typeof NativeDesk.attachments!=='function')return;
+ attachmentPollBusy=true;
+ try{
+  let value=JSON.parse(NativeDesk.attachments());
+  if(!Array.isArray(value.files))return;
+  let wasBusy=attachmentBusy;attachmentBusy=!!value.busy;
+  let current=new Set(value.files.map(f=>f.id));
+  for(let id of current)if(!knownAttachments.has(id))selectedAttachments.add(id);
+  for(let id of [...selectedAttachments])if(!current.has(id))selectedAttachments.delete(id);
+  knownAttachments=current;attachedFiles=value.files;
+  $('attachment-status').textContent=value.message||'';
+  $('add-attachment').disabled=attachmentBusy||creatingJob;
+  $('start-job').disabled=!online||creatingJob||attachmentBusy;
+  let sig=JSON.stringify([value.files,[...selectedAttachments],attachmentBusy,creatingJob]);
+  if(sig!==attachmentSignature){attachmentSignature=sig;renderAttachments();saveDraft()}
+ }catch(err){$('attachment-status').textContent='Não foi possível atualizar os anexos.'}
+ finally{attachmentPollBusy=false}
+}
+function jobAttachmentMarkup(j){
+ let files=j.attachments||[];if(!files.length)return '';
+ return '<details style="margin-top:8px"><summary>'+files.length+' anexo(s) de contexto</summary>'+files.map(f=>'<div class="file-row"><div class="file-name">'+e(f.name)+'<div class="sub">'+e(humanSize(f.size))+'</div></div></div>').join('')+'</details>';
+}
+function saveDraft(){
+ if(!draftReady)return;
+ try{
+  let draft={fields:{},planner:plannerChoice,reviewer:reviewerChoice,workers,selected:[...selectedAttachments],known:[...knownAttachments]};
+  for(let id of ['repo','branch','objective','mode','parallelism','test'])draft.fields[id]=$(id).value;
+  draft.fields.relaxed=$('relaxed').checked;
+  localStorage.setItem('agentdesk-draft-v3',JSON.stringify(draft));
+ }catch{}
+}
+function restoreDraft(){
+ try{
+  let draft=JSON.parse(localStorage.getItem('agentdesk-draft-v3')||'null');
+  if(draft){
+   for(let id of ['repo','branch','objective','mode','parallelism','test'])if(typeof draft.fields?.[id]==='string')$(id).value=draft.fields[id];
+   $('relaxed').checked=draft.fields?.relaxed===true;
+   plannerChoice=cleanChoice(draft.planner);reviewerChoice=cleanChoice(draft.reviewer);
+   if(Array.isArray(draft.workers)&&draft.workers.length)workers=draft.workers.slice(0,4).map(w=>cleanChoice(w));
+   selectedAttachments=new Set(Array.isArray(draft.selected)?draft.selected:[]);
+   knownAttachments=new Set(Array.isArray(draft.known)?draft.known:[]);
+  }else workers=[cleanChoice({},'codex'),cleanChoice({},'codex')];
+ }catch{}
+ draftReady=true;
+ for(let id of ['repo','branch','objective','mode','parallelism','test','relaxed']){$(id).addEventListener('input',saveDraft);$(id).addEventListener('change',saveDraft)}
+}
+let agyTesting=false;
+async function testAgy(){
+ if(agyTesting)return;
+ let state=JSON.parse(NativeDesk.authState('0'));if(state.active){flash('Conclua a instalação ou autorização primeiro.');return}
+ if(!confirm('Enviar uma mensagem curta de teste à Antigravity? Pode consumir parte da cota.'))return;
+ agyTesting=true;$('agy-test').disabled=true;$('agy-test-result').textContent='Testando…';
+ try{let r=await api('POST','/accounts/test-agy',{});$('agy-test-result').textContent=(r.ok?'Conectado: ':'Falha: ')+r.detail;if(r.ok){lastAccounts.agy={state:'connected',detail:'Resposta real confirmada nesta sessão.'};drawAccounts();refreshModels(false)}}catch(err){$('agy-test-result').textContent=String(err.message||err)}
+ finally{agyTesting=false;$('agy-test').disabled=false}
+}
+
+async function loadRepos(){try{let r=await api('GET','/repos');repos=r.repos;$('repo-list').innerHTML='<option value="">Selecionar repositório…</option>'+repos.map(x=>`<option value="${e(x.name)}">${e(x.name)}${x.private?' · privado':''}</option>`).join('');if(repos.some(x=>x.name===$('repo').value))$('repo-list').value=$('repo').value;renderRepos()}catch(err){showError(err)}}
+function pickRepo(){let r=repos.find(x=>x.name===$('repo-list').value);if(r){$('repo').value=r.name;$('branch').value=r.branch;$('run-repo').value=r.name;loadBranches();saveDraft()}}
+// Explicit branch list: never filter by the already selected branch.
+let loadedBranches=[],branchesRepo='',branchesRequest=0;
+function normalizeBranchList(value){
+ if(!Array.isArray(value))throw Error('Resposta de branches inválida.');
+ return [...new Set(value.filter(x=>typeof x==='string'&&x.trim()))];
+}
+function renderBranches(){
+ let select=$('branch-list'),filter=$('branch-filter').value.trim().toLowerCase();
+ let current=$('branch').value.trim();
+ let visible=loadedBranches.filter(b=>!filter||b.toLowerCase().includes(filter));
+ select.replaceChildren();
+ let placeholder=document.createElement('option');
+ placeholder.value='';placeholder.textContent=loadedBranches.length?'Selecionar branch…':'Nenhuma branch carregada';
+ select.append(placeholder);
+ for(let b of visible){let opt=document.createElement('option');opt.value=b;opt.textContent=b;select.append(opt)}
+ select.value=visible.includes(current)?current:'';
+ select.disabled=!visible.length;
+ $('branch-count').textContent=loadedBranches.length+' branch(es) remotas'+(filter?' · '+visible.length+' encontrada(s)':'');
+}
+function selectBranch(){
+ let value=$('branch-list').value;
+ if(value){$('branch').value=value;saveDraft()}
+}
+async function loadBranches(){
+ let repo=$('repo').value.trim(),generation=++branchesRequest;
+ if(repo!==branchesRepo){
+  branchesRepo=repo;loadedBranches=[];$('branch-filter').value='';renderBranches();
+ }
+ if(!repo){$('branch-count').textContent='Selecione um repositório.';return}
+ $('branch-refresh').disabled=true;
+ $('branch-count').textContent='Consultando todas as branches remotas…';
+ try{
+  let r=await api('GET','/branches?repo='+encodeURIComponent(repo));
+  if(generation!==branchesRequest||$('repo').value.trim()!==repo)return;
+  loadedBranches=normalizeBranchList(r.branches);
+  let current=$('branch').value.trim();
+  if(!loadedBranches.includes(current)){
+   let preferred=repos.find(r=>r.name===repo)?.branch;
+   $('branch').value=loadedBranches.includes(preferred)?preferred:loadedBranches.includes('main')?'main':loadedBranches[0]||'';
+  }
+  renderBranches();saveDraft();
+ }catch(err){
+  if(generation!==branchesRequest)return;
+  $('branch-count').textContent='Falha ao listar branches: '+String(err.message||err);
+ }finally{if(generation===branchesRequest)$('branch-refresh').disabled=false}
+}
+
+function renderRepos(){let q=$('repo-search').value.toLowerCase();let list=repos.map((r,i)=>({...r,i})).filter(r=>r.name.toLowerCase().includes(q));$('repo-cards').className='';$('repo-cards').innerHTML=list.length?list.map(r=>`<div class="worker"><div class="job-title">${e(r.name)}</div><div class="row between"><span class="sub">${e(r.branch)} · ${r.private?'Privado':'Público'}</span><div class="row"><button class="small" onclick="useRepo(${r.i})">Usar</button><button class="small ghost" onclick="repoRuns(${r.i})">Builds</button></div></div></div>`).join(''):'<div class="empty">Nenhum repositório encontrado.</div>'}
+function useRepo(i){let r=repos[i];$('repo').value=r.name;$('repo-list').value=r.name;$('branch').value=r.branch;tab('work');loadBranches()}
+function repoRuns(i){$('run-repo').value=repos[i].name;loadRuns()}
+// Keep validation, consent, RPC and activity navigation in one guarded flow.
+function launchStatus(message,kind='info'){
+ const box=$('launch-status');
+ box.textContent=message;
+ box.className='notice'+(kind==='error'?' warning':'');
+ box.classList.toggle('hidden',!message);
+}
+function taskSpec(){
+ return {repo:$('repo').value.trim(),branch:$('branch').value.trim(),objective:$('objective').value.trim(),
+  workers:workers.map(x=>({...x})),mode:$('mode').value,planner:{...plannerChoice},reviewer:{...reviewerChoice},
+  hardware_exclusive:$('hardware-exclusive')?.checked||false,parallelism:Number($('parallelism').value),attachments:[...selectedAttachments],
+  test:$('test').value.trim(),relaxed:$('relaxed').checked};
+}
+function taskValidation(spec){
+ if(!spec.repo)return 'Selecione um repositório do GitHub.';
+ if(!spec.branch)return 'Selecione a branch de origem.';
+ if(!spec.objective)return 'Preencha o objetivo da tarefa.';
+ if(spec.objective.length>16000)return 'O objetivo excede o limite de 16.000 caracteres.';
+ if(!spec.workers.length||spec.workers.length>4)return 'Selecione entre 1 e 4 executores.';
+ if(spec.mode==='manual'&&spec.workers.some(x=>!String(x.task||'').trim()))return 'Defina o escopo de cada executor.';
+ return '';
+}
+async function createJob(){
+ if(creatingJob)return;
+ if(attachmentBusy){launchStatus('Aguarde a importação dos anexos.','error');return}
+ if(!online){launchStatus('O motor está offline. Abra Conexões e inicie o motor.','error');return}
+ let button=$('start-job'),accepted=false;
+ creatingJob=true;button.disabled=true;button.textContent='Preparando equipe…';
+ try{
+  const spec=taskSpec(),invalid=taskValidation(spec);
+  if(invalid){launchStatus(invalid,'error');return}
+  // Never silently proceed when the user has not confirmed sensitive actions.
+  if(spec.attachments.length){
+   launchStatus('Confirme o envio do contexto aos agentes selecionados.');
+   if(!confirm('Os agentes selecionados poderão consultar os anexos e enviar conteúdo aos provedores de IA. Continuar?')){
+    launchStatus('Envio dos anexos não autorizado. Nenhuma tarefa criada.');return
+   }
+  }
+  if(spec.relaxed){
+   launchStatus('Confirme a execução sem sandbox.');
+   if(!confirm('Confirma execução sem sandbox do Codex? O PRoot não protege arquivos ou credenciais contra código não confiável.')){
+    launchStatus('Execução sem sandbox não autorizada. Nenhuma tarefa criada.');return
+   }
+  }
+  button.textContent='Iniciando equipe…';launchStatus('Enviando tarefa ao motor local. A preparação dos anexos pode levar alguns instantes.');
+  saveDraft();
+  const r=await api('POST','/jobs',spec);
+  if(!r?.job||typeof r.job.id!=='string'||!/^[a-f0-9]{16}$/.test(r.job.id))throw Error('O motor não confirmou a criação da tarefa. Consulte Atividade antes de tentar novamente.');
+  accepted=true;jobId=r.job.id;lastJobStatus='';lastJobUpdated=0;
+  launchStatus('Equipe criada. Acompanhe a aba Atividade.');
+  tab('jobs');
+  renderJob(r.job,'Tarefa recebida pelo motor. Aguardando registro da execução…');
+  flash('Equipe iniciada. Acompanhe a atividade.');
+  // The normal polling loop refreshes the current job, including failures.
+ }catch(err){
+  const detail=String(err?.message||err||'Falha desconhecida.');
+  if(accepted){launchStatus('Tarefa criada; falha ao mostrar detalhes. Abra Atividade.','error');flash('Tarefa criada. Abra Atividade para acompanhar.')}
+  else{launchStatus('Não foi possível iniciar a equipe: '+detail,'error');flash(detail)}
+ }finally{
+  creatingJob=false;button.textContent='Iniciar equipe';button.disabled=!online||attachmentBusy;
+ }
+}
+
+function cls(s){return ['reviewed','published','done','connected'].includes(s)?'good':['failed','conflict','cancelled','publish_failed'].includes(s)?'bad':s==='changes_requested'||s==='interrupted'?'warn':''}
+async function loadJobs(loud=false){try{let r=await api('GET','/jobs');$('jobs').innerHTML=r.jobs.length?r.jobs.map(j=>`<div class="card job" onclick="openJob('${e(j.id)}')"><div class="row between"><span class="pill ${cls(j.status)}">${e(labels[j.status]||j.status)}</span><span class="sub">${e(new Date(j.created*1000).toLocaleString('pt-BR'))}</span></div><p class="job-title">${e(j.repo)} · ${e(j.branch)}</p><p>${e(j.objective.slice(0,160))}${j.objective.length>160?'…':''}</p></div>`).join(''):'<div class="card empty">Nenhuma tarefa iniciada.</div>';if(jobId)await loadJob(jobId)}catch(err){if(loud)showError(err)}}
+function openJob(id){localStorage.setItem('agentdesk-active-job',id);jobId=id;lastJobStatus='';loadJob(id).then(()=>$('job-detail').scrollIntoView({block:'start',behavior:'smooth'}))}
+async function loadJob(id){if(jobBusy)return;jobBusy=true;try{let r=await api('GET','/jobs/'+id);if(jobId!==id)return;renderJob(r.job,r.log);await refreshConversation(id,r.job)}catch(err){if(online)showError(err)}finally{jobBusy=false}}
+function renderJob(j,log){logText=log;let d=$('job-detail');let existing=$('job-log');if(existing&&lastJobStatus===j.status&&d.dataset.job===j.id){let atEnd=existing.scrollHeight-existing.scrollTop-existing.clientHeight<30;existing.textContent=log;if(atEnd)existing.scrollTop=existing.scrollHeight;let taskbox=$('task-list');if(taskbox&&active.has(j.status))taskbox.innerHTML=taskMarkup(j);if(active.has(j.status)||lastJobUpdated===j.updated)return}lastJobStatus=j.status;lastJobUpdated=j.updated;d.dataset.job=j.id;let phase=['queued','cloning','planning','working','integrating','testing','reviewing','reviewed','published'];let percent=Math.max(7,Math.min(100,(phase.indexOf(j.status)+1)*11));let review=j.review?`<div class="divider"></div><h3>Revisão · ${e(j.reviewer.provider)}</h3><span class="pill ${j.review.verdict==='approve'?'good':'warn'}">${j.review.verdict==='approve'?'Aprovada':'Solicitou correções'}</span><p class="detail">${e(j.review.summary)}</p>${j.review.findings.map(x=>'<div class="worker detail">'+e(x)+'</div>').join('')}`:'';d.innerHTML=`<div class="card"><div class="row between"><h2 style="margin:0">Detalhes da tarefa</h2><button class="small ghost" onclick="closeJob()">Fechar</button></div><div class="field"><span class="pill ${cls(j.status)}">${e(labels[j.status]||j.status)}</span></div><div class="job-title">${e(j.repo)} · ${e(j.branch)}</div><div class="detail">${e(j.objective)}</div>${jobAttachmentMarkup(j)}${active.has(j.status)?`<div class="progress"><span style="width:${percent}%"></span></div><div class="stages"><span>Planejar</span><span>Executar</span><span>Integrar</span><span>Revisar</span></div>`:''}<div id="task-list">${taskMarkup(j)}</div><div class="sub">Teste integrado: ${e(({not_run:'não executado',passed:'passou',failed:'falhou'})[j.test_result]||j.test_result)}</div>${j.error?`<div class="notice warning">${e(j.error)}</div>`:''}${review}<div class="divider"></div><div class="row"><button class="small" onclick="showDiff('${j.id}')">Ver diff</button><button class="small" onclick="copyText(logText)">Copiar logs</button>${active.has(j.status)&&j.status!=='publishing'?`<button class="small danger" onclick="cancelJob('${j.id}')">Cancelar</button>`:''}${['reviewed','publish_failed'].includes(j.status)?`<button class="primary" onclick="publishJob('${j.id}')">Criar PR</button>`:''}${['changes_requested','reviewed'].includes(j.status)?`<button onclick="revisionForm('${j.id}')">Nova revisão / correção</button>`:''}${j.published_url?'<button class="primary" onclick="openPublished()">Abrir pull request</button>':''}</div><div id="revision"></div><div id="diff-view"></div><h3 style="margin-top:15px">Registro da execução</h3><pre id="job-log" class="log"></pre></div>`;$('job-log').textContent=log;window.publishedUrl=j.published_url||''}
+function taskMarkup(j){return j.tasks.map((t,i)=>`<div class="worker"><div class="row between"><b>Executor ${i+1} · ${e(t.provider)} ${e(t.model||'padrão')} ${e(t.effort||'')}</b><span class="pill ${cls(t.status)}">${e(({queued:'Fila',running:'Executando',done:'Concluído',failed:'Falhou'})[t.status]||t.status)}</span></div><div class="detail">${e(t.task)}</div>${t.answer?`<details style="margin-top:8px"><summary>Resultado do agente</summary><div class="detail">${e(t.answer)}</div></details>`:''}${t.error?`<p class="bad">${e(t.error)}</p>`:''}</div>`).join('')}
+function closeJob(){localStorage.removeItem('agentdesk-active-job');jobId=null;lastJobStatus='';$('job-detail').innerHTML=''}
+async function showDiff(id){try{let r=await api('GET','/jobs/'+id+'/diff');diffText=r.diff;$('diff-view').innerHTML='<h3 style="margin-top:15px">Alterações propostas</h3>'+(r.truncated?'<div class="notice warning">Diff grande: conteúdo truncado.</div>':'')+'<pre id="diff-text" class="log"></pre><button class="small" onclick="copyText(diffText)">Copiar diff</button>';$('diff-text').textContent=diffText||'Nenhuma alteração no commit integrado.'}catch(err){showError(err)}}
+async function cancelJob(id){if(!confirm('Cancelar os agentes? Os arquivos locais serão preservados.'))return;try{await api('POST','/jobs/'+id+'/cancel',{});flash('Cancelamento solicitado.')}catch(err){showError(err)}}
+async function publishJob(id){if(!confirm('Criar branch de trabalho no GitHub e abrir pull request? Nenhum merge na branch principal será feito.'))return;try{await api('POST','/jobs/'+id+'/publish',{confirm:true});await loadJob(id)}catch(err){showError(err)}}
+function revisionForm(id){revChoices={agent:{provider:'codex',model:'',effort:''},reviewer:{provider:'codex',model:'',effort:''}};$('revision').innerHTML='<div class="worker"><h3>Corrigir revisão anterior</h3><label class="muted">Executor</label><div id="rev-agent-picker"></div><label class="muted">Revisor</label><div id="rev-reviewer-picker"></div><div class="field"><textarea id="rev-objective" placeholder="Instruções adicionais (opcional)"></textarea></div><div class="sub">Os anexos da tarefa anterior serão preservados.</div><button class="primary full" id="rev-start">Iniciar correção e reavaliar</button></div>';drawRevisionChoices();$('rev-start').onclick=()=>revise(id)}
+async function revise(id){try{let r=await api('POST','/jobs/'+id+'/revise',{agent:revChoices.agent,reviewer:revChoices.reviewer,objective:$('rev-objective').value});jobId=r.job.id;lastJobStatus='';await loadJobs(true)}catch(err){showError(err)}}
+function openPublished(){if(window.NativeDesk&&window.publishedUrl)NativeDesk.open(window.publishedUrl)}
+function copyText(text){if(window.NativeDesk)NativeDesk.copy(text)}
+async function loadRuns(){try{let repo=$('run-repo').value.trim();let r=await api('GET','/runs?repo='+encodeURIComponent(repo));lastRuns=r.runs;window.runRepo=repo;$('runs').innerHTML=r.runs.map((x,i)=>`<div class="worker"><div class="job-title">${e(x.displayTitle)}</div><div class="row between"><span class="pill ${x.conclusion==='success'?'good':x.conclusion==='failure'?'bad':''}">${e(x.conclusion||x.status)}</span><span class="sub">${e(x.headBranch)}</span></div><div class="row" style="margin-top:8px"><button class="small" onclick="runLog(${i})">Logs</button><button class="small ghost" onclick="openRun(${i})">Abrir GitHub</button></div></div>`).join('')||'<p class="muted">Nenhuma execução encontrada.</p>'}catch(err){showError(err)}}
+function openRun(i){if(window.NativeDesk)NativeDesk.open(lastRuns[i].url)}
+async function runLog(i){try{let r=await api('GET','/run-log?repo='+encodeURIComponent(window.runRepo)+'&id='+lastRuns[i].databaseId);lastRunLog=r.log;let old=$('run-log');if(old)old.remove();let div=document.createElement('div');div.id='run-log';div.className='worker';div.innerHTML='<h3>Log do workflow</h3><pre class="log"></pre><button class="small" onclick="copyText(lastRunLog)">Copiar log</button>';div.querySelector('pre').textContent=r.log;$('runs').append(div);div.scrollIntoView({behavior:'smooth'})}catch(err){showError(err)}}
+function drawAccounts(){let accounts=[['codex','ChatGPT · Codex','C'],['agy','Google · Antigravity','A'],['gemini','Google · Gemini (legado)','G'],['github','GitHub','GH']];$('accounts').innerHTML=accounts.map(([k,n,a])=>{let info=lastAccounts[k]||{state:'unknown',detail:'Status não verificado'};return `<div class="divider"></div><div class="account"><div class="avatar">${a}</div><div class="info"><b>${n}</b><small class="${cls(info.state)}">${e(({connected:'Conectado',installed:'Instalado · verificar login',saved:'Credencial salva · testar acesso',missing:'Não instalado',check:'Verificar login',unknown:'Não verificado'})[info.state]||info.state)}</small><small>${e(info.detail)}</small></div><button class="small" onclick="native('${k==='agy'&&info.state==='missing'?'agy-install':k}')">${k==='agy'&&info.state==='missing'?'Reparar':'Entrar'}</button></div>`}).join('')}
+let accountChain=Promise.resolve(),accountChecking=0,verifiedAuthSession=-1,verifiedAuthDetail='';
+function loadAccounts(refresh=false){
+ accountChecking++;let button=$('verify-accounts');if(button){button.disabled=true;button.textContent='Verificando…'}
+ let run=async()=>{
+  try{
+   lastAccounts=await api('GET','/accounts'+(refresh?'?refresh=1':''));
+   drawAccounts();
+   if(refresh&&lastAccounts.agy?.state==='connected')refreshModels(false);if(lastAccounts.github?.state==='connected'&&$('repo').value.trim()&&(!loadedBranches.length||refresh))loadBranches();
+   return lastAccounts;
+  }catch(err){showError(err);return null}
+  finally{accountChecking--;if(button&&!accountChecking){button.disabled=false;button.textContent='Verificar'}}
+ };
+ accountChain=accountChain.then(run,run);
+ return accountChain;
+}
+function mcpTransport(){let local=$('mcp-type').value==='stdio';$('mcp-http').classList.toggle('hidden',local);$('mcp-stdio').classList.toggle('hidden',!local)}
+async function changeMcp(remove){let spec={provider:$('mcp-provider').value,name:$('mcp-name').value.trim(),transport:$('mcp-type').value,url:$('mcp-url').value.trim(),command:$('mcp-cmd').value.trim()};try{if(remove){if(!confirm('Remover este servidor MCP?'))return}else if(spec.transport==='stdio'){spec.args=JSON.parse($('mcp-args').value);spec.confirm=confirm('Confirma que este servidor local e seus argumentos são confiáveis?');if(!spec.confirm)return}else if(!confirm('Registrar servidor remoto? Use somente serviços confiáveis.'))return;await api('POST','/mcp/'+(remove?'remove':'add'),spec);flash('Configuração MCP atualizada.');loadMcp()}catch(err){showError(err)}}
+async function loadMcp(){try{let r=await api('GET','/mcp');$('mcp-list').className='';$('mcp-list').innerHTML='<h3>Codex</h3><pre class="log">'+e(r.codex)+'</pre><h3>Gemini</h3><pre class="log">'+e(r.gemini)+'</pre>'}catch(err){showError(err)}}
+async function poll(){if(polling)return;polling=true;try{await api('GET','/health');let becameOnline=!online;setOnline(true);if(becameOnline){refreshModels(false);if($('repo').value.trim())loadBranches();}if(activeTab==='jobs')await loadJobs()}catch{setOnline(false)}finally{runtimeState();polling=false}}
+
+let conversationId='',conversationCursor=0,conversationEvents=[],conversationBusy=false;
+async function refreshConversation(id,j){
+ if(conversationBusy)return;
+ conversationBusy=true;
+ try{
+ if(conversationId!==id){conversationId=id;conversationCursor=0;conversationEvents=[]}
+ let r=await api('GET','/jobs/'+id+'/conversation?after='+conversationCursor);
+ if(conversationId!==id||jobId!==id)return;
+ if(r.events.length){conversationCursor=r.events[r.events.length-1].seq;conversationEvents.push(...r.events);if(conversationEvents.length>400)conversationEvents=conversationEvents.slice(-400)}
+ let holder=$('conversation-box');
+ if(!holder){
+  holder=document.createElement('div');holder.id='conversation-box';holder.className='worker';
+  holder.innerHTML='<h3>Conversa em tempo real</h3><div id="conversation-events" style="max-height:420px;overflow:auto"></div><p id="conversation-status" class="sub"></p><select id="conversation-target"><option value="all">Todos os agentes</option></select><textarea id="conversation-input" placeholder="Instruções ou resposta ao agente"></textarea><button id="conversation-send" class="primary" onclick="sendAgentMessage()">Enviar</button>';
+  let log=$('job-log');if(!log)return;log.parentNode.insertBefore(holder,log.previousElementSibling||log);
+ }
+ let list=$('conversation-events'),atEnd=list.scrollHeight-list.scrollTop-list.clientHeight<40;
+ // Merge consecutive token deltas from the same agent for readability.
+ let merged=[];for(let m of conversationEvents){let last=merged[merged.length-1];if(m.kind==='delta'&&last&&last.kind==='delta'&&last.role===m.role)last.text+=m.text;else merged.push({...m})}
+ list.innerHTML=merged.length?merged.map(m=>'<div class="worker"><div class="row between"><b>'+e(m.role==='user'?'Você':m.role)+'</b><span class="sub">'+e(new Date(m.time*1000).toLocaleTimeString('pt-BR'))+'</span></div><div style="white-space:pre-wrap;overflow-wrap:anywhere">'+e(m.text)+'</div></div>').join(''):'<p class="sub">Aguardando mensagens.</p>';
+ if(atEnd)list.scrollTop=list.scrollHeight;
+ let target=$('conversation-target'),old=target.value;
+ target.innerHTML='<option value="all">Todos os agentes</option>'+r.active_roles.map(role=>'<option value="'+e(role)+'">'+e(role)+'</option>').join('');
+ if([...target.options].some(o=>o.value===old))target.value=old;
+ let running=active.has(j.status)&&j.status!=='publishing';
+ $('conversation-send').textContent=running?'Enviar instrução':'Continuar sessão';
+ $('conversation-status').textContent=running?'Instruções são entregues no próximo turno seguro. Algumas CLIs só devolvem a mensagem ao final.':'Continuação usa o último commit integrado disponível; cópias parciais da sessão anterior são mantidas.';
+ }catch(err){if(online)console.warn(err)}finally{conversationBusy=false}
+}
+async function sendAgentMessage(){
+ let id=jobId,field=$('conversation-input'),text=field.value.trim(),target=$('conversation-target').value;
+ if(!text)return;
+ let b=$('conversation-send');b.disabled=true;
+ try{
+  if(b.textContent==='Continuar sessão'){
+   let r=await api('POST','/jobs/'+id+'/resume',{text});openJob(r.job.id);flash('Sessão continuada em nova tarefa.');
+  }else{await api('POST','/jobs/'+id+'/message',{text,target});field.value='';flash('Instrução registrada.');await loadJob(id)}
+ }catch(err){showError(err)}finally{b.disabled=false}
+}
+async function labRefresh(){
+ if(!online)return;
+ try{let t=await api('GET','/lab/thermal');$('hardware-thermal').textContent='Estado térmico: '+(t.thermal<0?'indisponível':t.thermal)+' · Bateria: '+(t.battery_c??'—')+' °C';let m=await api('GET','/models?provider=local');$('local-models').textContent=m.models.map(x=>x.name+' · '+humanSize(x.bytes)).join(' | ')||'Nenhum modelo importado.';let choice=$('local-direct-model'),prev=choice.value;choice.innerHTML=m.models.map(x=>'<option value="'+e(x.id)+'">'+e(x.name)+'</option>').join('');if([...choice.options].some(x=>x.value===prev))choice.value=prev;}catch(err){console.warn(err)}
+ try{let a=JSON.parse(NativeDesk.attachments());let select=$('lab-file'),old=select.value;select.innerHTML=(a.files||[]).map(x=>'<option value="'+e(x.id)+'">'+e(x.name)+'</option>').join('');if([...select.options].some(x=>x.value===old))select.value=old}catch{}
+ if(window.NativeDesk)$('model-import').textContent=NativeDesk.modelStatus();
+}
+async function directLocal(){try{let prompt=$('local-direct-prompt').value.trim(),f=$('lab-file').value;if(!prompt)return;$('local-direct-result').textContent='Inferência local...';let r=await api('POST','/lab/local',{model:$('local-direct-model').value,prompt,attachments:f?[f]:[]});$('local-direct-result').textContent=r.answer}catch(err){$('local-direct-result').textContent=err.message}}
+async function nativeBench(kind){try{$('hardware-result').textContent='Executando no aparelho…';let r=await api('POST','/lab/native',{kind});$('hardware-result').textContent=JSON.stringify(r,null,2)}catch(err){$('hardware-result').textContent=err.message}}
+async function analyzeData(){try{let r=await api('POST','/lab/analyze',{id:$('lab-file').value});$('analysis-result').textContent=JSON.stringify(r,null,2)}catch(err){showError(err)}}
+async function compareData(){try{let trials=JSON.parse($('trial-json').value);let r=await api('POST','/lab/compare',{trials});$('comparison-result').textContent=JSON.stringify(r,null,2)}catch(err){showError(err)}}
+setInterval(()=>{if(activeTab==='lab')labRefresh()},2500);
+
+restoreDraft();jobId=localStorage.getItem('agentdesk-active-job')||jobId;if(jobId)tab('jobs');drawWorkers();drawAccounts();poll();pollAttachments();setInterval(poll,1800);setInterval(authPoll,650);setInterval(pollAttachments,900);
+</script></body></html>
