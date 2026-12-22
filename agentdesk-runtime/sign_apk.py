@@ -11,7 +11,7 @@ import subprocess
 import tempfile
 
 # Public certificate fingerprint only. The signing key stays in Actions secrets.
-EXPECTED="662a3154f0433cdc5c7e61a7379eaf7bcbe65fbbcd0dba63a99dcd50d85cc6fb"
+EXPECTED="0841b26cf05ff77bcf9e30eab939f6ceff7329fe54b55f569227bd347dad0bcd"
 
 def main():
     p=argparse.ArgumentParser()
@@ -21,7 +21,7 @@ def main():
     args=p.parse_args()
     raw=os.environ.get("AGENTDESK_SIGNING_BUNDLE","")
     if not raw:
-        raise SystemExit("Configure AGENTDESK_SIGNING_BUNDLE in GitHub Actions repository secrets. Compilation artifacts are retained; rerun only the failed signing jobs.")
+        raise SystemExit("Configure AGENTDESK_SIGNING_BUNDLE_V2 in GitHub Actions repository secrets. Compilation artifacts are retained; rerun only the failed signing jobs.")
     try:
         bundle=json.loads(raw)
         blob=base64.b64decode(bundle["keystore"],validate=True)
@@ -42,13 +42,13 @@ def main():
         if cert.returncode or hashlib.sha256(cert.stdout).hexdigest()!=EXPECTED:
             raise SystemExit("Signing certificate does not match the pinned AgentDesk certificate. APK publication blocked.")
         aligned=d/"aligned.apk"
-        subprocess.run([str(args.build_tools/"zipalign"),"-f","4",str(args.input),str(aligned)],check=True)
+        subprocess.run([str(args.build_tools/"zipalign"),"-P","16","-f","4",str(args.input),str(aligned)],check=True)
         subprocess.run([str(args.build_tools/"apksigner"),"sign","--ks",str(ks),"--ks-type","PKCS12","--ks-key-alias","agentdesk","--ks-pass","env:AGENTDESK_KEY_PASS","--key-pass","env:AGENTDESK_KEY_PASS","--out",str(args.output),str(aligned)],env=env,check=True)
         verified=subprocess.check_output([str(args.build_tools/"apksigner"),"verify","--verbose","--print-certs",str(args.output)],text=True)
         found=re.findall(r"Signer #\d+ certificate SHA-256 digest:\s*([0-9a-fA-F]+)",verified)
         if len(found)!=1 or found[0].lower()!=EXPECTED:
             args.output.unlink(missing_ok=True)
             raise SystemExit("Final APK signature does not match the permanent certificate.")
-        subprocess.run([str(args.build_tools/"zipalign"),"-c","4",str(args.output)],check=True)
+        subprocess.run([str(args.build_tools/"zipalign"),"-c","-P","16","4",str(args.output)],check=True)
         print("Verified stable AgentDesk signer SHA-256:",EXPECTED)
 if __name__=="__main__":main()

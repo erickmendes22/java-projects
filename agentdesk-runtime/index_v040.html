@@ -21,7 +21,7 @@
 </div><div id="auth-cli-controls"><div id="auth-terminal" style="height:335px;overflow:hidden;margin:12px 0;background:#0b111a;border-radius:8px;padding:6px"></div><div class="row"><button class="small" onclick="authSend(String.fromCharCode(27)+'[A')">↑</button><button class="small" onclick="authSend(String.fromCharCode(27)+'[B')">↓</button><button class="small" onclick="authSend(String.fromCharCode(13))">Confirmar</button><button class="small" onclick="authSend(String.fromCharCode(3))">Cancelar</button></div><div class="field"><label>Código ou resposta de autorização (somente se solicitado pela CLI)</label><input id="auth-response" type="password" autocomplete="off" autocorrect="off" autocapitalize="none" spellcheck="false"></div><button class="full" onclick="authSend(document.getElementById('auth-response').value+String.fromCharCode(13));document.getElementById('auth-response').value=''">Enviar resposta</button></div><details id="auth-acp-details" class="hidden" style="margin-top:12px"><summary>Detalhes do login</summary><pre id="auth-acp-log" class="log"></pre></details><p class="sub">A autenticação é realizada pela CLI oficial. Não informe senhas aqui. Use o navegador para entrar na sua conta.</p></div><div class="card"><div class="row between"><h2 style="margin:0">Contas dos agentes</h2><button class="small" id="verify-accounts" onclick="loadAccounts(true)">Verificar</button></div><div id="accounts"></div><div class="notice">Escolha Entrar para iniciar a autorização oficial no navegador. Após autorizar no navegador, volte ao AgentDesk e confirme o código quando solicitado. A sessão será finalizada automaticamente. Se quiser trocar de conta durante uma autorização, toque em Entrar na outra conta. <div style="margin-top:9px" class="col"><button class="small ghost" onclick="native('codex-device')">Codex: usar código de dispositivo</button><button class="small ghost" onclick="native('codex-security')">Codex: segurança da conta ChatGPT</button><button class="small ghost" onclick="native('gemini-manual')">Gemini legado: terminal alternativo</button><div class="notice">Desde 18/06/2026, contas pessoais Google AI migraram da Gemini CLI para Antigravity. Use Antigravity para novas conexões pessoais.</div><button class="small ghost" id="agy-test" onclick="testAgy()">Testar conexão Antigravity</button><p class="muted" id="agy-test-result"></p><button class="small ghost" id="gemini-test" onclick="testGemini()">Testar conexão Gemini</button><p class="muted" id="gemini-test-result"></p></div></div><div class="sub">Disponibilidade de modelos, uso e cotas dependem da conta e do provedor. Nenhum login é simulado.</div></div></section>
 <section id="s-mcp" class="section"><h1>Plugins e MCP</h1><p class="intro">Configure servidores de ferramentas para cada agente.</p><div class="card"><h2>Adicionar ou remover servidor</h2><div class="field"><label>Agente</label><select id="mcp-provider"><option value="codex">ChatGPT · Codex</option><option value="gemini">Google · Gemini</option></select></div><div class="field"><label>Nome</label><input id="mcp-name" placeholder="ex.: ferramentas-projeto" autocapitalize="none"></div><div class="field"><label>Transporte</label><select id="mcp-type" onchange="mcpTransport()"><option value="http">HTTP remoto (HTTPS)</option><option value="stdio">Servidor local (stdio)</option></select></div><div id="mcp-http" class="field"><label>URL do servidor</label><input id="mcp-url" placeholder="https://…/mcp" autocapitalize="none"></div><div id="mcp-stdio" class="hidden"><div class="field"><label>Executável já instalado</label><input id="mcp-cmd" placeholder="npx" autocapitalize="none"></div><div class="field"><label>Argumentos (JSON array)</label><input id="mcp-args" value='[]' placeholder='["-y","pacote"]'></div><div class="notice warning">Servidores locais executam código com acesso ao ambiente do agente. Instale e use apenas ferramentas verificadas.</div></div><div class="two"><button class="primary" onclick="changeMcp(false)">Adicionar</button><button class="danger" onclick="changeMcp(true)">Remover</button></div></div><div class="card"><div class="row between"><h2 style="margin:0">Servidores configurados</h2><button class="small" onclick="loadMcp()">Atualizar</button></div><div id="mcp-list" class="empty">Nenhuma consulta realizada.</div><p class="sub">O registro do servidor não garante que ele esteja autenticado. Alguns servidores exigem login OAuth no CLI; não forneça tokens na URL.</p></div></section>
 <section id="s-lab" class="section"><h1>Laboratório</h1>
-<div class="card"><h2>IA local</h2><p class="detail">Importe GGUF quantizado compatível. Inferência CPU ARM64, offline; não use durante benchmarks.</p><div class="row"><button onclick="native('import-model')">Importar GGUF</button><button onclick="refreshModels(true);labRefresh()">Atualizar modelos</button></div><p id="model-import" class="sub"></p><div id="local-models"></div><select id="local-direct-model"></select><textarea id="local-direct-prompt" placeholder="Pergunte à IA local ou analise o arquivo selecionado abaixo"></textarea><button onclick="directLocal()">Consultar IA local</button><pre id="local-direct-result" class="log"></pre></div>
+<div class="card"><h2>IA local</h2><p class="detail">Importe GGUF quantizado compatível. Inferência CPU ARM64, offline; não use durante benchmarks.</p><div class="row"><button onclick="native('import-model')">Importar GGUF</button><button onclick="refreshLocalModels(true);labRefresh()">Atualizar modelos</button></div><p id="model-import" class="sub"></p><div id="local-models"></div><select id="local-direct-model"></select><textarea id="local-direct-prompt" placeholder="Pergunte à IA local ou analise o arquivo selecionado abaixo"></textarea><button onclick="directLocal()">Consultar IA local</button><pre id="local-direct-result" class="log"></pre></div>
 <div class="card"><h2>Hardware real</h2><p class="sub" id="hardware-thermal">Aguardando motor.</p><div class="row"><button onclick="nativeBench('cpu')">CPU nativa</button><button onclick="nativeBench('gpu')">GPU Vulkan</button></div><pre id="hardware-result" class="log"></pre><p class="sub">O teste da GPU mede preenchimento de buffer por timestamps Vulkan, não FPS de jogos. Os agentes podem executar agentdesk-lab e compilar benchmarks C/C++.</p></div>
 <div class="card"><h2>Análise de arquivos</h2><button onclick="native('attach-files')">Importar logs / dados</button><select id="lab-file"></select><button onclick="analyzeData()">Analisar arquivo</button><pre id="analysis-result" class="log"></pre></div>
 <div class="card"><h2>Comparação A/B</h2><p class="sub">Cole pares JSON com workload, baseline e candidate; cada lado contém ms, checksum, before e after (thermal, battery_c).</p><textarea id="trial-json" placeholder="[{...}]"></textarea><button onclick="compareData()">Comparar pares</button><pre class="log" id="comparison-result"></pre></div>
@@ -142,16 +142,29 @@ function agentChoices(choice){
 function mountAgent(container,choice,onchange){
  if(!container)return;
  let {models,matching,efforts}=agentChoices(choice);
- let custom=!!choice.model&&!matching;
+ let local=choice.provider==='local';
+ if(local&&models.length===1&&!choice.model){choice.model=models[0].id;matching=models[0]}
+ let custom=!local&&!!choice.model&&!matching;
  let fields=document.createElement('div');fields.className='agent-fields';
  fields.innerHTML='<div><label>Provedor / agente</label><select data-field="provider" aria-label="Provedor">'+agentOptions(choice.provider)+'</select></div>'+
- '<div><label>Modelo</label><select data-field="model" aria-label="Modelo"><option value="">Padrão da CLI</option>'+
+ '<div><label>Modelo</label><select data-field="model" aria-label="Modelo"><option value="">'+(local?(models.length?'Selecione um GGUF':'Nenhum GGUF importado'):'Padrão da CLI')+'</option>'+
  models.map(m=>'<option value="'+e(m.id)+'">'+e(m.name)+(m.default?' · recomendado':'')+'</option>').join('')+
- '<option value="__custom">Informar modelo manualmente…</option></select></div>'+
+ (local?'':'<option value="__custom">Informar modelo manualmente…</option>')+'</select></div>'+
  '<div data-custom class="hidden"><label>Identificador do modelo</label><input data-field="custom" autocapitalize="none" spellcheck="false" placeholder="ID exato do modelo" maxlength="128"></div>'+
  '<div data-effort '+(efforts.length?'':'class="hidden"')+'><label>Esforço de raciocínio</label><select data-field="effort"><option value="">Padrão do modelo</option>'+
  efforts.map(v=>'<option value="'+e(v)+'">'+e(effortNames[v]||v)+'</option>').join('')+'</select></div>'+
- '<div class="sub">'+e(choice.provider==='gemini'?'A CLI legada usa o raciocínio definido pelo modelo. Para login pessoal Google, use Antigravity.':choice.provider==='agy'?'Escolha uma variante de modelo com o nível de esforço desejado.':modelCatalog.codex?.detail||'Atualize os modelos após conectar o Codex.')+'</div>';
+ '<div class="sub">'+e(local?'Selecione um modelo GGUF importado. Não precisa de login.':choice.provider==='gemini'?'A CLI legada usa o raciocínio definido pelo modelo. Para login pessoal Google, use Antigravity.':choice.provider==='agy'?'Escolha uma variante de modelo com o nível de esforço desejado.':modelCatalog.codex?.detail||'Atualize os modelos após conectar o Codex.')+'</div>';
+ if(local){
+  let actions=document.createElement('div');actions.className='row';
+  actions.innerHTML='<button type="button" class="small">Importar modelo GGUF</button><button type="button" class="small ghost">Atualizar GGUF</button>';
+  actions.children[0].onclick=()=>native('import-model');
+  actions.children[1].onclick=()=>refreshLocalModels(true);
+  fields.append(actions);
+ }
+ if(choice.provider==='agy'){
+  let test=document.createElement('button');test.className='small ghost';test.textContent='Testar este modelo Antigravity';
+  test.onclick=()=>testAgyChoice(choice,test);fields.append(test);
+ }
  container.replaceChildren(fields);
  let field=n=>fields.querySelector('[data-field="'+n+'"]');
  field('model').value=custom?'__custom':choice.model||'';
@@ -197,12 +210,37 @@ function teamPreset(name){
  $('mode').value='auto';drawWorkers();
 }
 function drawRevisionChoices(){if($('rev-agent-picker'))mountAgent($('rev-agent-picker'),revChoices.agent,()=>{});if($('rev-reviewer-picker'))mountAgent($('rev-reviewer-picker'),revChoices.reviewer,()=>{})}
+let localLoading=false,lastModelStatus='';
+async function refreshLocalModels(loud=false){
+ if(localLoading||!online)return;
+ localLoading=true;
+ try{
+  let r=await api('GET','/models?provider=local');
+  if(!Array.isArray(r.models))throw Error('Catálogo GGUF inválido');
+  let changed=JSON.stringify(modelCatalog.local?.models)!==JSON.stringify(r.models);
+  modelCatalog.local=r;
+  if(changed){drawWorkers();drawRevisionChoices()}
+  $('local-models').textContent=r.models.map(x=>x.name+' · '+humanSize(x.bytes)).join(' | ')||'Nenhum modelo importado. Use Importar GGUF.';
+  let sel=$('local-direct-model'),prev=sel.value;
+  sel.innerHTML='<option value="">Selecione um GGUF</option>'+r.models.map(x=>'<option value="'+e(x.id)+'">'+e(x.name)+'</option>').join('');
+  if(r.models.some(x=>x.id===prev))sel.value=prev;else if(r.models.length===1)sel.value=r.models[0].id;
+  if(loud)flash(r.models.length+' modelo(s) local(is) disponível(is).');
+ }catch(err){if(loud)showError(err)}finally{localLoading=false}
+}
+async function testAgyChoice(choice,button){
+ if(!online){flash('Inicie o motor primeiro.');return}
+ if(!confirm('Testar uma chamada real deste modelo? Pode consumir cota.'))return;
+ button.disabled=true;button.textContent='Testando…';
+ try{let r=await api('POST','/accounts/test-agy',{model:choice.model,effort:choice.effort});flash(r.detail);button.textContent=r.ok?'Modelo respondeu':'Falha: '+r.detail}
+ catch(err){button.textContent=err.message}finally{button.disabled=false}
+}
 async function refreshModels(loud=true){
  if(modelLoading)return;
  if(!online){if(loud)flash('Inicie o motor para consultar modelos.');return}
  modelLoading=true;$('refresh-models').disabled=true;$('catalog-status').textContent='Consultando catálogos das CLIs…';
  try{
-  let providers=['codex','agy','gemini','local'];
+  let providers=['codex','agy','gemini'];
+  refreshLocalModels(false);
   let results=await Promise.allSettled(providers.map(provider=>api('GET','/models?provider='+provider)));
   results.forEach((r,i)=>{if(r.status==='fulfilled'&&Array.isArray(r.value.models))modelCatalog[providers[i]]=r.value});
   $('catalog-status').textContent=providers.map(p=>providerNames[p]+': '+(modelCatalog[p]?.models?.length||0)+' opção(ões)'+(modelCatalog[p]?.source==='documented'?' documentadas':'')).join(' · ');
@@ -354,6 +392,8 @@ function taskValidation(spec){
  if(spec.objective.length>16000)return 'O objetivo excede o limite de 16.000 caracteres.';
  if(!spec.workers.length||spec.workers.length>4)return 'Selecione entre 1 e 4 executores.';
  if(spec.mode==='manual'&&spec.workers.some(x=>!String(x.task||'').trim()))return 'Defina o escopo de cada executor.';
+ let roles=[...spec.workers,spec.reviewer,...(spec.mode==='auto'&&spec.workers.length>1?[spec.planner]:[])];
+ if(roles.some(x=>x.provider==='local'&&!choiceModels(x).some(m=>m.id===x.model)))return 'Importe e selecione um GGUF para cada agente de IA local.';
  return '';
 }
 async function createJob(){
@@ -433,7 +473,7 @@ function loadAccounts(refresh=false){
 function mcpTransport(){let local=$('mcp-type').value==='stdio';$('mcp-http').classList.toggle('hidden',local);$('mcp-stdio').classList.toggle('hidden',!local)}
 async function changeMcp(remove){let spec={provider:$('mcp-provider').value,name:$('mcp-name').value.trim(),transport:$('mcp-type').value,url:$('mcp-url').value.trim(),command:$('mcp-cmd').value.trim()};try{if(remove){if(!confirm('Remover este servidor MCP?'))return}else if(spec.transport==='stdio'){spec.args=JSON.parse($('mcp-args').value);spec.confirm=confirm('Confirma que este servidor local e seus argumentos são confiáveis?');if(!spec.confirm)return}else if(!confirm('Registrar servidor remoto? Use somente serviços confiáveis.'))return;await api('POST','/mcp/'+(remove?'remove':'add'),spec);flash('Configuração MCP atualizada.');loadMcp()}catch(err){showError(err)}}
 async function loadMcp(){try{let r=await api('GET','/mcp');$('mcp-list').className='';$('mcp-list').innerHTML='<h3>Codex</h3><pre class="log">'+e(r.codex)+'</pre><h3>Gemini</h3><pre class="log">'+e(r.gemini)+'</pre>'}catch(err){showError(err)}}
-async function poll(){if(polling)return;polling=true;try{await api('GET','/health');let becameOnline=!online;setOnline(true);if(becameOnline){refreshModels(false);if($('repo').value.trim())loadBranches();}if(activeTab==='jobs')await loadJobs()}catch{setOnline(false)}finally{runtimeState();polling=false}}
+async function poll(){if(polling)return;polling=true;try{await api('GET','/health');let becameOnline=!online;setOnline(true);if(becameOnline){refreshLocalModels();refreshModels(false);if($('repo').value.trim())loadBranches();}if(activeTab==='jobs')await loadJobs()}catch{setOnline(false)}finally{runtimeState();polling=false}}
 
 let conversationId='',conversationCursor=0,conversationEvents=[],conversationBusy=false;
 async function refreshConversation(id,j){
@@ -475,15 +515,15 @@ async function sendAgentMessage(){
 }
 async function labRefresh(){
  if(!online)return;
- try{let t=await api('GET','/lab/thermal');$('hardware-thermal').textContent='Estado térmico: '+(t.thermal<0?'indisponível':t.thermal)+' · Bateria: '+(t.battery_c??'—')+' °C';let m=await api('GET','/models?provider=local');$('local-models').textContent=m.models.map(x=>x.name+' · '+humanSize(x.bytes)).join(' | ')||'Nenhum modelo importado.';let choice=$('local-direct-model'),prev=choice.value;choice.innerHTML=m.models.map(x=>'<option value="'+e(x.id)+'">'+e(x.name)+'</option>').join('');if([...choice.options].some(x=>x.value===prev))choice.value=prev;}catch(err){console.warn(err)}
- try{let a=JSON.parse(NativeDesk.attachments());let select=$('lab-file'),old=select.value;select.innerHTML=(a.files||[]).map(x=>'<option value="'+e(x.id)+'">'+e(x.name)+'</option>').join('');if([...select.options].some(x=>x.value===old))select.value=old}catch{}
+ try{refreshLocalModels();let t=await api('GET','/lab/thermal');$('hardware-thermal').textContent='Estado térmico: '+(t.thermal<0?'indisponível':t.thermal)+' · Bateria: '+(t.battery_c??'—')+' °C';}catch(err){console.warn(err)}
+ try{let a=JSON.parse(NativeDesk.attachments());let select=$('lab-file'),old=select.value;select.innerHTML='<option value="">Sem anexo</option>'+(a.files||[]).map(x=>'<option value="'+e(x.id)+'">'+e(x.name)+'</option>').join('');if([...select.options].some(x=>x.value===old))select.value=old}catch{}
  if(window.NativeDesk)$('model-import').textContent=NativeDesk.modelStatus();
 }
-async function directLocal(){try{let prompt=$('local-direct-prompt').value.trim(),f=$('lab-file').value;if(!prompt)return;$('local-direct-result').textContent='Inferência local...';let r=await api('POST','/lab/local',{model:$('local-direct-model').value,prompt,attachments:f?[f]:[]});$('local-direct-result').textContent=r.answer}catch(err){$('local-direct-result').textContent=err.message}}
+async function directLocal(){try{let prompt=$('local-direct-prompt').value.trim(),f=$('lab-file').value;if(!prompt)return;if(!$('local-direct-model').value){flash('Importe e selecione um GGUF primeiro.');return}$('local-direct-result').textContent='Inferência local...';let r=await api('POST','/lab/local',{model:$('local-direct-model').value,prompt,attachments:f?[f]:[]});$('local-direct-result').textContent=r.answer}catch(err){$('local-direct-result').textContent=err.message}}
 async function nativeBench(kind){try{$('hardware-result').textContent='Executando no aparelho…';let r=await api('POST','/lab/native',{kind});$('hardware-result').textContent=JSON.stringify(r,null,2)}catch(err){$('hardware-result').textContent=err.message}}
 async function analyzeData(){try{let r=await api('POST','/lab/analyze',{id:$('lab-file').value});$('analysis-result').textContent=JSON.stringify(r,null,2)}catch(err){showError(err)}}
 async function compareData(){try{let trials=JSON.parse($('trial-json').value);let r=await api('POST','/lab/compare',{trials});$('comparison-result').textContent=JSON.stringify(r,null,2)}catch(err){showError(err)}}
-setInterval(()=>{if(activeTab==='lab')labRefresh()},2500);
+setInterval(()=>{if(activeTab==='lab')labRefresh();if(window.NativeDesk){let state=NativeDesk.modelStatus();if(state!==lastModelStatus){lastModelStatus=state;$('model-import').textContent=state;if(state.startsWith('Modelo importado:'))refreshLocalModels()}}},2500);
 
 restoreDraft();jobId=localStorage.getItem('agentdesk-active-job')||jobId;if(jobId)tab('jobs');drawWorkers();drawAccounts();poll();pollAttachments();setInterval(poll,1800);setInterval(authPoll,650);setInterval(pollAttachments,900);
 </script></body></html>

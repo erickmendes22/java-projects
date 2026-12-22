@@ -180,10 +180,11 @@ def catalog(provider):
             return {"models":[],"source":"unavailable","detail":"Instale Antigravity em Conexoes e entre com Google."}
         try:
             raw=subprocess.run(["agy","models"],stdin=subprocess.DEVNULL,stdout=subprocess.PIPE,stderr=subprocess.DEVNULL,text=True,errors="replace",timeout=35,check=True).stdout
-            items=[]
+            items=[];seen=set()
             for line in raw.splitlines():
                 match=re.match(r"^\s*([a-z0-9][a-z0-9._-]+)\s+(.+?)\s*$",line)
-                if not match or not MODEL_RE.fullmatch(match[1]) or match[1] in {"slug","model","id"}:continue
+                if not match or not MODEL_RE.fullmatch(match[1]) or match[1] in {"slug","model","id"} or match[1] in seen:continue
+                seen.add(match[1])
                 items.append({"id":match[1],"name":match[2][:160],"efforts":[]})
             return {"models":items[:200],"source":"cli","detail":"Catalogo retornado por agy models; cada variante indica seu proprio esforco."}
         except (OSError,subprocess.SubprocessError):

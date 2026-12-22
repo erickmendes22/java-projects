@@ -18,7 +18,7 @@ import java.util.zip.*;
 
 public final class RuntimeService extends Service {
     static final int PORT = 18765;
-    static final String VERSION = "0.4.0";
+    static final String VERSION = "0.4.1";
     private static final int NOTIFICATION = 202;
     private static final Object LOCK = new Object();
     private static final ExecutorService IO = Executors.newCachedThreadPool();
@@ -125,7 +125,7 @@ public final class RuntimeService extends Service {
         return file;
     }
     private void install() throws Exception {
-        if(new File(root,"ready").isFile() && VERSION.equals(new String(Files.readAllBytes(new File(root,"ready").toPath()),StandardCharsets.UTF_8).trim())) return;
+        if(new File(root,"ready").isFile()) { String installed=new String(Files.readAllBytes(new File(root,"ready").toPath()),StandardCharsets.UTF_8).trim(); if(VERSION.equals(installed)||"0.4.0".equals(installed)) return; }
         if(base.getUsableSpace()<3500L*1024*1024)throw new IOException("Espaco insuficiente. Libere pelo menos 3,5 GB.");
         File stageDir=new File(base,"linux-v2-staging");
         delete(stageDir); mkdir(stageDir);
@@ -198,7 +198,7 @@ public final class RuntimeService extends Service {
         prepareAccountHome(new File(workspace,"home"));
         mkdir(new File(workspace,"data"));mkdir(new File(workspace,"tmp"));mkdir(new File(workspace,"l2s"));
         mkdir(new File(root,"rootfs/opt/agentdesk"));mkdir(new File(root,"rootfs/root"));mkdir(new File(root,"rootfs/tmp"));
-        for(String name:new String[]{"runner.py","auth_bridge.py","task_features.py","gemini_login.py","account_status.py","task_launch_probe.py","local_agent.py","hardware_lab.py","agentdesk-lab"}){
+        for(String name:new String[]{"runner.py","auth_bridge.py","task_features.py","gemini_login.py","account_status.py","task_launch_probe.py","local_agent.py","agy_agent.py","hardware_lab.py","agentdesk-lab"}){
             File destination=new File(workspace,name);
             try(InputStream in=getAssets().open(name);FileOutputStream out=new FileOutputStream(destination)){byte[] b=new byte[16384];int n;while((n=in.read(b))!=-1)out.write(b,0,n);}
         }

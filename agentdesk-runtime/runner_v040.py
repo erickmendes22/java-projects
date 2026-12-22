@@ -20,6 +20,7 @@ from urllib.parse import parse_qs, urlsplit
 import task_features as tf
 import account_status as account_check
 import local_agent as la
+import agy_agent as agy
 import hardware_lab as hl
 
 REPO_RE = re.compile(r"[A-Za-z0-9][A-Za-z0-9-]{0,99}/[A-Za-z0-9_.-]{1,100}\Z")
@@ -43,7 +44,7 @@ def valid_repo(value):
 
 def valid_agent(value):
     if not isinstance(value, dict) or value.get("provider") not in PROVIDERS:
-        raise DeskError("Selecione Codex ou Gemini.")
+        raise DeskError("Selecione um provedor de IA válido.")
     model = value.get("model", "")
     if not isinstance(model, str) or (model and not MODEL_RE.fullmatch(model)):
         raise DeskError("Identificador de modelo invalido.")
@@ -51,7 +52,7 @@ def valid_agent(value):
     if not isinstance(effort, str) or (effort and effort not in tf.EFFORTS):
         raise DeskError("Esforco de raciocinio invalido.")
     if effort and value["provider"] in {"gemini","local"}:
-        raise DeskError("A Gemini CLI legada controla raciocinio pelo modelo.")
+        raise DeskError("Este provedor controla o raciocínio pelo modelo.")
     if effort and value["provider"] == "agy" and effort not in {"low","medium","high","xhigh","max"}:
         raise DeskError("Esforco Antigravity invalido.")
     return {"provider": value["provider"], "model": model, "effort": effort}
@@ -290,10 +291,13 @@ class Coordinator:
             raise DeskError("Paralelismo invalido (1 a 4).")
         planner = valid_agent(spec.get("planner"))
         reviewer = valid_agent(spec.get("reviewer"))
-        for a in [planner,reviewer,*workers]:
+        selected = [reviewer,*workers] + ([planner] if mode=="auto" and len(workers)>1 else [])
+        for a in selected:
             if a["provider"]=="local":
-                la.model_path(a["model"],self.root/"models")
-        if any(a["provider"]=="local" for a in [planner,reviewer,*workers]): parallelism=1
+                a["model"]=la.model_path(a["model"],self.root/"models").stem
+                if not shutil.which("llama-cli"):raise DeskError("Runtime llama.cpp indisponível. Reinicie o motor.")
+            if a["provider"]=="agy" and self.raw_agent_runner==self.run_agent and not shutil.which("agy"):raise DeskError("Antigravity indisponível. Repare em Conexões.")
+        if any(a["provider"]=="local" for a in selected): parallelism=1
         if not isinstance(spec.get("relaxed", False), bool): raise DeskError("Modo de permissao invalido.")
         job = {"id": uuid.uuid4().hex[:16], "repo": repo, "branch": branch, "objective": objective,
                "workers": workers, "planner": planner, "reviewer": reviewer, "mode": mode,
@@ -369,9 +373,12 @@ class Coordinator:
             for line in p.stdout:
                 self.log(job, role, line)
                 if agent and role not in {"tests","git"}:
+                    if args[0]=="agy":
+                        for kind,message in agy.events(line):self.event(job,role,message,kind)
                     try:
                         evt=json.loads(line)
-                        if evt.get("type")=="message" and evt.get("role")=="assistant":
+                        if args[0]=="agy":pass
+                        elif evt.get("type")=="message" and evt.get("role")=="assistant":
                             self.event(job,role,evt.get("content",""),"delta" if evt.get("delta") else "message")
                         elif evt.get("type")=="item.completed" and evt.get("item",{}).get("type")=="agent_message":
                             self.event(job,role,evt["item"].get("text",""))
@@ -388,7 +395,7 @@ class Coordinator:
             code = p.wait()
             self.check(job)
             if code != 0:
-                raise DeskError(f"{role}: {args[0]} encerrou com codigo {code}. Consulte o log.")
+                raise DeskError(f"{role}: Antigravity código {code}: "+agy.detail("".join(output)) if args[0]=="agy" else f"{role}: {args[0]} encerrou com codigo {code}. Consulte o log.")
             return "".join(output)
         finally:
             if p.poll() is None:
@@ -431,17 +438,10 @@ class Coordinator:
         if provider == "local":
             return la.invoke(self,job,role,agent,cwd,prompt,read_only)
         if provider == "agy":
-            args = ["agy", "-p", prompt, "--output-format", "json", "--mode", "plan" if read_only else "accept-edits"]
-            if agent["model"]: args += ["--model", agent["model"]]
-            if agent.get("effort"): args += ["--effort", agent["effort"]]
-            if attachments: args += ["--add-dir", attachment_dir]
-            raw = self.process(job, role, args, cwd, agent=True)
-            for line in reversed(raw.splitlines()):
-                try: result=json.loads(line)
-                except ValueError: continue
-                if isinstance(result,dict) and result.get("status")=="SUCCESS" and isinstance(result.get("response"),str) and result["response"].strip():
-                    return result["response"]
-            raise DeskError("Antigravity nao retornou uma resposta valida. Consulte o log.")
+            args=agy.command(agent,prompt,read_only,attachment_dir if attachments else None)
+            raw=self.process(job,role,args,cwd,agent=True)
+            try:return agy.answer(raw)
+            except ValueError as exc:raise DeskError(str(exc)) from exc
         if provider == "codex":
             final_path = self.folder(job) / (role.replace("/", "-") + "-answer.txt")
             args = ["codex", "exec", "--json", "--color", "never", "--output-last-message", str(final_path), "--sandbox", "read-only" if read_only else "workspace-write"]
@@ -713,22 +713,18 @@ def test_gemini():
             detail = "Falha na chamada real do modelo. Verifique a rede e a conta."
         return {"ok": False, "detail": detail}
 
-def test_agy():
+def test_agy(agent=None):
+    agent=valid_agent(dict(agent or {},provider="agy"))
     if not shutil.which("agy"):return {"ok":False,"detail":"Instale Antigravity primeiro."}
     try:
-        raw=simple(["agy","-p","Responda somente OK. Nao use ferramentas ou arquivos.","--mode","plan","--output-format","json","--print-timeout","50s"],cwd="/opt/agentdesk/auth-work",timeout=65)
-        for line in reversed(raw.splitlines()):
-            try: value=json.loads(line)
-            except ValueError:continue
-            if isinstance(value,dict) and value.get("status")=="SUCCESS" and value.get("response"):
-                account_check.remember_status({"state":"connected","detail":"Resposta real do modelo verificada."})
-                return {"ok":True,"detail":"Antigravity respondeu a uma solicitacao real."}
-        return {"ok":False,"detail":"O agente nao retornou uma resposta valida."}
-    except DeskError as exc:
-        msg=str(exc).lower()
-        if "authentication required" in msg or "unauthenticated" in msg:return {"ok":False,"detail":"Entre com sua conta Google."}
-        if "quota" in msg or "429" in msg:return {"ok":False,"detail":"Limite de uso atingido."}
-        return {"ok":False,"detail":"Falha na chamada real. Verifique o login, rede e diagnostico."}
+        args=agy.command(agent,"Responda somente OK. Nao use ferramentas ou arquivos.",True,timeout="50s")
+        raw=simple(args,cwd="/opt/agentdesk/auth-work",timeout=65)
+        agy.answer(raw)
+        account_check.remember_status({"state":"connected","detail":"Resposta real do modelo verificada."})
+        return {"ok":True,"detail":"Antigravity respondeu a uma solicitacao real."}
+    except (DeskError,ValueError) as exc:
+        return {"ok":False,"detail":agy.detail(str(exc)) if isinstance(exc,DeskError) else str(exc)}
+
 
 def mcp_list():
     result = {}
@@ -792,7 +788,7 @@ class Handler(BaseHTTPRequestHandler):
                 body = json.loads(self.rfile.read(length))
                 if not isinstance(body, dict): raise DeskError("Objeto JSON esperado.")
             c = self.server.coordinator
-            if method == "GET" and path == "/health": data = {"ok": True, "version": "0.4.0"}
+            if method == "GET" and path == "/health": data = {"ok": True, "version": "0.4.1"}
             elif method == "GET" and path == "/accounts": data = accounts(refresh_agy=get("refresh")=="1")
             elif method == "GET" and path == "/models": data = la.catalog(c.root/"models") if get("provider")=="local" else tf.catalog(get("provider"))
             elif method == "GET" and path == "/lab/thermal": data=hl.telemetry(c.root)
@@ -842,7 +838,7 @@ class Handler(BaseHTTPRequestHandler):
             elif method == "POST" and path == "/accounts/test-agy":
                 with c.lock:
                     if any(j["status"] in ACTIVE for j in c.jobs.values()):raise DeskError("Aguarde a equipe terminar.")
-                data = test_agy()
+                data = test_agy(body)
             elif method == "POST" and path == "/accounts/test-gemini":
                 with c.lock:
                     if any(j["status"] in ACTIVE for j in c.jobs.values()): raise DeskError("Aguarde as tarefas em andamento.")
