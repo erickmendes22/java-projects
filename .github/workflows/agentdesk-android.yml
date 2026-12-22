@@ -225,7 +225,7 @@ jobs:
         run: |
           set -o pipefail
           for attempt in 1 2 3; do
-            if gradle --no-daemon --max-workers=2 :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest :app:lintDebug 2>&1 | tee /tmp/agentdesk-gradle.log; then exit 0; fi
+            if gradle --no-daemon --max-workers=1 -Dorg.gradle.jvmargs="-Xmx5g -XX:MaxMetaspaceSize=1g -Dfile.encoding=UTF-8" :app:assembleDebug :app:assembleRelease :app:assembleDebugAndroidTest :app:lintDebug 2>&1 | tee /tmp/agentdesk-gradle.log; then exit 0; fi
             if ! grep -Eq '429|Too Many Requests|Read timed out|502 Bad Gateway|503 Service Unavailable' /tmp/agentdesk-gradle.log; then exit 1; fi
             if [ "$attempt" -eq 3 ]; then exit 1; fi
             sleep $((attempt * 25))
