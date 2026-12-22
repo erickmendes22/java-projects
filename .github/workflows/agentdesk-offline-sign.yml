@@ -1,0 +1,62 @@
+name: AgentDesk 0.4.1 offline signing
+on:
+  push:
+    branches: [agentdesk-android-build]
+    paths:
+      - '.github/workflows/agentdesk-offline-sign.yml'
+      - '.github/agentdesk-offline-sign/**'
+permissions:
+  contents: read
+  actions: read
+jobs:
+  sign:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      SOURCE_RUN: '51098790145'
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Wait for verified unsigned build
+        run: |
+          set -euo pipefail
+          for i in $(seq 1 100); do
+            if gh api "repos/$GITHUB_REPOSITORY/actions/runs/$SOURCE_RUN/artifacts" --jq '.artifacts[] | select(.name=="unsigned-0.4.1-arm64" and .expired==false) | .id' | grep -q '[0-9]'; then break; fi
+            if [[ $i == 100 ]]; then exit 1; fi
+            sleep 10
+          done
+          gh run download "$SOURCE_RUN" --repo "$GITHUB_REPOSITORY" --name unsigned-0.4.1-arm64 --dir unsigned
+      - name: Align exact APK and obtain signing request
+        run: |
+          set -euo pipefail
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          if [[ ! -x "$TOOLS/apksigner" ]]; then
+            MANAGER="$(find "$ANDROID_HOME/cmdline-tools" -path '*/bin/sdkmanager' -type f | sort -V | tail -1)"
+            "$MANAGER" 'build-tools;35.0.0'
+          fi
+          "$TOOLS/zipalign" -P 16 -f 4 unsigned/AgentDesk-0.4.1-arm64-unsigned.apk aligned.apk
+          python3 .github/agentdesk-offline-sign/apkv2.py request aligned.apk | tee request.json
+      - name: Assemble externally signed APK and verify
+        if: ${{ hashFiles('.github/agentdesk-offline-sign/payload.json') != '' }}
+        run: |
+          set -euo pipefail
+          mkdir -p dist
+          APK=dist/AgentDesk-0.4.1-arm64-signed.apk
+          python3 .github/agentdesk-offline-sign/apkv2.py apply aligned.apk --payload .github/agentdesk-offline-sign/payload.json --out "$APK"
+          TOOLS="$ANDROID_HOME/build-tools/35.0.0"
+          "$TOOLS/zipalign" -c -P 16 4 "$APK"
+          "$TOOLS/apksigner" verify --verbose --print-certs "$APK" | tee verify.txt
+          grep -q 'Verified using v2 scheme (APK Signature Scheme v2): true' verify.txt
+          grep -q 'Signer #1 certificate SHA-256 digest: 0841b26cf05ff77bcf9e30eab939f6ceff7329fe54b55f569227bd347dad0bcd' verify.txt
+          sha256sum "$APK" > "$APK.sha256"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: agentdesk-0.4.1-signing-request
+          path: request.json
+      - uses: actions/upload-artifact@v4
+        if: ${{ hashFiles('.github/agentdesk-offline-sign/payload.json') != '' }}
+        with:
+          name: AgentDesk-0.4.1-arm64-signed
+          path: dist/
+          compression-level: 0
+          retention-days: 30
